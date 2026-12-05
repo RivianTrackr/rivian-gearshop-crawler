@@ -15,6 +15,8 @@ from support_crawler import (
     generate_html_diff,
     build_changes_email,
     _retry_on_db_locked,
+    extract_article_content,
+    is_blocked_title,
 )
 
 
@@ -361,3 +363,79 @@ class TestRetryOnDbLocked:
         # without sleeping.
         delays = [c.args[0] for c in sleep.call_args_list]
         assert delays == [1.0, 2.0, 4.0]
+
+
+class TestBlockedPageDetection:
+    @pytest.mark.parametrize("title", [
+        "403 ERROR", "403 Error", "503 ERROR", "Access Denied", "Forbidden",
+        "Request blocked.", "The request could not be satisfied",
+        "Attention Required! | Cloudflare", "Just a moment...", "Error 1020",
+    ])
+    def test_error_titles(self, title):
+        assert is_blocked_title(title)
+
+    @pytest.mark.parametrize("title", [
+        "Where are your headquarters?",
+        "How do I fix a 403 error in the Rivian app?",
+        "Error codes on the R1T display",
+        "Can I purchase the R1T or R1S for my fleet?",
+        "", None,
+    ])
+    def test_article_titles(self, title):
+        assert not is_blocked_title(title)
+
+
+class _FakeResponse:
+    def __init__(self, status):
+        self.status = status
+
+
+class _FakeEl:
+    def __init__(self, text):
+        self._text = text
+
+    def inner_text(self):
+        return self._text
+
+
+class _FakePage:
+    def __init__(self, status, h1, body="x" * 200):
+        self._status, self._h1, self._body = status, h1, body
+        self.waited = False
+
+    def goto(self, url, **kw):
+        return _FakeResponse(self._status)
+
+    def wait_for_timeout(self, ms):
+        self.waited = True
+
+    def wait_for_selector(self, sel, timeout=None):
+        return None
+
+    def query_selector(self, sel):
+        if sel == "h1":
+            return _FakeEl(self._h1)
+        if sel == "article":
+            return _FakeEl(self._body)
+        return None
+
+    def title(self):
+        return self._h1
+
+
+class TestExtractArticleContentBlocked:
+    def test_http_403_is_blocked_without_reading_page(self):
+        page = _FakePage(403, "403 ERROR")
+        result = extract_article_content(page, "https://rivian.com/support/article/x")
+        assert result == {"blocked": True, "status": 403, "title": ""}
+        assert not page.waited
+
+    def test_error_heading_with_200_is_blocked(self):
+        result = extract_article_content(_FakePage(200, "403 ERROR"), "https://rivian.com/support/article/x")
+        assert result["blocked"] is True
+        assert result["title"] == "403 ERROR"
+
+    def test_normal_article(self):
+        result = extract_article_content(_FakePage(200, "Where are your headquarters?"), "https://rivian.com/support/article/x")
+        assert result["title"] == "Where are your headquarters?"
+        assert "blocked" not in result
