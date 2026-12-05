@@ -222,3 +222,66 @@ class TestRecentBodyHashesForOffer:
             assert offers_crawler.body_change_confirmed("b", hashes * 5) is None
         finally:
             conn.close()
+
+
+class TestBlockedOffersPage:
+    """rivian.com's CDN sometimes serves a 403 page to the crawler."""
+
+    def test_blocked_headings(self):
+        for h in ("403 ERROR", "503 Error", "Access Denied", "The request could not be satisfied."):
+            assert offers_crawler.is_blocked_heading(h)
+
+    def test_real_headings(self):
+        for h in ("Offers", "Save up to $8,000 on 2026 R1S or R1T", "", None):
+            assert not offers_crawler.is_blocked_heading(h)
+
+    def _db_factory(self, tmp_path):
+        import sqlite3
+
+        from offers_migrations import run_migrations
+
+        path = str(tmp_path / "offers_runs.db")
+        conn = sqlite3.connect(path)
+        run_migrations(conn)
+        conn.close()
+
+        def factory():
+            c = sqlite3.connect(path)
+            c.row_factory = sqlite3.Row
+            return c
+
+        return factory
+
+    def test_alerts_once_on_third_failed_run_in_a_row(self, tmp_path, monkeypatch):
+        import time
+
+        monkeypatch.setattr(offers_crawler, "db", self._db_factory(tmp_path))
+        sent = []
+        monkeypatch.setattr(offers_crawler, "send_error_alert", lambda title, *a, **k: sent.append(title))
+        monkeypatch.setattr(offers_crawler, "NO_OFFERS_ALERT_AFTER_RUNS", 3)
+
+        blocked = str(offers_crawler.OffersBlocked(403, "403 ERROR"))
+        for i in range(5):
+            offers_crawler._handle_failed_run(f"2026-12-05T0{i}:45:00Z", time.time(), blocked, blocked=True)
+        assert sent == ["Offers Crawl Blocked"]
+
+    def test_success_resets_the_streak(self, tmp_path, monkeypatch):
+        import time
+
+        factory = self._db_factory(tmp_path)
+        monkeypatch.setattr(offers_crawler, "db", factory)
+        sent = []
+        monkeypatch.setattr(offers_crawler, "send_error_alert", lambda title, *a, **k: sent.append(title))
+        monkeypatch.setattr(offers_crawler, "NO_OFFERS_ALERT_AFTER_RUNS", 3)
+
+        # The pattern from the 2026-12-05 log: fail, succeed, fail, ...
+        for i in range(5):
+            if i % 2:
+                offers_crawler._record_crawl_run(f"t{i}", time.time(), status="success", offer_count=4)
+            else:
+                offers_crawler._handle_failed_run(f"t{i}", time.time(),
+                                                  offers_crawler.NO_OFFERS_MESSAGE, blocked=False)
+        assert sent == []
+        conn = factory()
+        assert offers_crawler.failed_run_streak(conn) == 1
+        conn.close()

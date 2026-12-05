@@ -176,6 +176,47 @@ MAX_RUN_SECONDS = int(os.getenv("OFFERS_MAX_RUN_SECONDS", "600"))
 
 HEADERS = {"User-Agent": "RivianOffersCrawler/1.0 (+https://riviantrackr.com)"}
 
+# rivian.com's CDN intermittently refuses the crawler's headless Chrome and
+# serves its own error page ("403 ERROR"). That is not "zero offers": skip the
+# run quietly and only alert once the block has lasted this many runs in a row.
+NO_OFFERS_ALERT_AFTER_RUNS = max(1, int(os.getenv("OFFERS_NO_OFFERS_ALERT_AFTER_RUNS", "3")))
+BLOCKED_PREFIX = "Blocked by rivian.com"
+NO_OFFERS_MESSAGE = "No offers discovered"
+
+_BLOCKED_HEADING_RE = re.compile(
+    r"^(\d{3}\s+error|access denied|forbidden|request blocked\.?"
+    r"|the request could not be satisfied\.?)$",
+    re.I,
+)
+
+
+class OffersBlocked(Exception):
+    """The offers page answered with an HTTP error or a CDN block page."""
+
+    def __init__(self, status, heading=""):
+        self.status = status
+        self.heading = heading
+        super().__init__(f"{BLOCKED_PREFIX} (HTTP {status}, {heading or 'no heading'!r})")
+
+
+def is_blocked_heading(text) -> bool:
+    return bool(_BLOCKED_HEADING_RE.match((text or "").strip()))
+
+
+def failed_run_streak(conn) -> int:
+    """How many of the latest runs in a row ended blocked or with zero offers."""
+    rows = conn.execute(
+        "SELECT error_message FROM offers_crawl_runs ORDER BY id DESC LIMIT 50"
+    ).fetchall()
+    streak = 0
+    for (msg,) in rows:
+        msg = msg or ""
+        if msg.startswith(BLOCKED_PREFIX) or msg == NO_OFFERS_MESSAGE:
+            streak += 1
+        else:
+            break
+    return streak
+
 MAX_DIFF_LINES_EMAIL = 100
 
 
@@ -372,9 +413,10 @@ def discover_offers(page) -> list[dict]:
     log(f"Discovering offers from {OFFERS_URL}")
 
     last_err = None
+    response = None
     for attempt in range(3):
         try:
-            page.goto(OFFERS_URL, wait_until="commit", timeout=90000)
+            response = page.goto(OFFERS_URL, wait_until="commit", timeout=90000)
             last_err = None
             break
         except Exception as e:
@@ -385,10 +427,19 @@ def discover_offers(page) -> list[dict]:
     if last_err:
         raise last_err
 
+    status = response.status if response is not None else None
+    if status is not None and status >= 400:
+        raise OffersBlocked(status)
+
     try:
         page.wait_for_selector("h1, h2, h3", timeout=30000)
     except Exception:
         logger.warning("No headings appeared after 30s — page may not have rendered")
+
+    h1 = page.query_selector("h1")
+    heading = (h1.inner_text() or "").strip() if h1 else ""
+    if is_blocked_heading(heading):
+        raise OffersBlocked(status, heading)
 
     # Trigger any lazy content
     for _ in range(4):
@@ -892,6 +943,10 @@ def main():
 
         try:
             offers_data = discover_offers(page)
+        except OffersBlocked as e:
+            browser.close()
+            _handle_failed_run(crawled_at, run_start, str(e), blocked=True)
+            return
         except Exception as e:
             logger.error("Discovery failed: %s", e)
             send_error_alert(
@@ -914,12 +969,7 @@ def main():
 
     if not offers_data:
         logger.error("No offers discovered — aborting")
-        send_error_alert(
-            "No Offers Found",
-            "The offers crawler found zero offers. This likely indicates a site change or crawl failure.",
-            **_error_alert_ctx(),
-        )
-        _record_crawl_run(crawled_at, run_start, status="error", error_message="No offers discovered")
+        _handle_failed_run(crawled_at, run_start, NO_OFFERS_MESSAGE, blocked=False)
         return
 
     conn = db()
@@ -1249,6 +1299,33 @@ def _get_peak_memory_mb() -> float:
         return round(resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / 1024, 1)
     except Exception:
         return 0.0
+
+
+def _handle_failed_run(crawled_at, run_start, message, blocked):
+    """Record a blocked/zero-offer run; alert only when the streak hits the threshold."""
+    logger.warning("%s", message)
+    try:
+        conn = db()
+        prior = failed_run_streak(conn)
+        conn.close()
+    except Exception as e:
+        logger.warning("Could not read previous runs: %s", e)
+        prior = NO_OFFERS_ALERT_AFTER_RUNS - 1  # fail open: alert
+    streak = prior + 1
+    if streak == NO_OFFERS_ALERT_AFTER_RUNS:
+        if blocked:
+            title = "Offers Crawl Blocked"
+            body = (f"rivian.com has refused the offers crawler for {streak} runs in a row. "
+                    "Nothing was saved. You will not get this again until a run succeeds.")
+        else:
+            title = "No Offers Found"
+            body = (f"The offers crawler found zero offers for {streak} runs in a row. "
+                    "This likely indicates a site change or crawl failure.")
+        send_error_alert(title, body, details=message, **_error_alert_ctx())
+    else:
+        log(f"Failed run {streak} in a row; alerting at {NO_OFFERS_ALERT_AFTER_RUNS}")
+    _record_crawl_run(crawled_at, run_start, status="skipped" if blocked else "error",
+                      error_message=message)
 
 
 def _record_crawl_run(crawled_at, run_start, status="success", offer_count=None,
