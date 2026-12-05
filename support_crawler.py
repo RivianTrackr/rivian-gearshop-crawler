@@ -143,10 +143,35 @@ def _load_notification_settings():
 _load_notification_settings()
 
 # Tuning
-ARTICLE_DELAY = float(os.getenv("SUPPORT_ARTICLE_DELAY", "0.5"))
+ARTICLE_DELAY = float(os.getenv("SUPPORT_ARTICLE_DELAY", "1.0"))
 MAX_ARTICLES = int(os.getenv("SUPPORT_MAX_ARTICLES", "1000"))
 HEARTBEAT_UTC_HOUR = int(os.getenv("HEARTBEAT_UTC_HOUR", "-1"))
 SNAPSHOT_RETENTION = 30
+
+# When rivian.com's CDN refuses a request it serves its own error page, whose
+# <h1> ("403 ERROR") used to be saved as the article title and alerted on.
+# Blocked fetches are now skipped, back off, and abort the run after this many
+# in a row so one bad run cannot flood the inbox.
+BLOCK_ABORT_AFTER = max(1, int(os.getenv("SUPPORT_BLOCK_ABORT_AFTER", "10")))
+BLOCK_BACKOFF_SECONDS = float(os.getenv("SUPPORT_BLOCK_BACKOFF_SECONDS", "5"))
+BLOCK_BACKOFF_MAX_SECONDS = 30.0
+
+_BLOCKED_TITLE_RES = [
+    re.compile(r"^\d{3}\s+error$", re.I),          # CloudFront: "403 ERROR"
+    re.compile(r"^error\s+\d{3,4}\b", re.I),       # Cloudflare: "Error 1020"
+    re.compile(r"^access denied$", re.I),
+    re.compile(r"^forbidden$", re.I),
+    re.compile(r"^request blocked\.?$", re.I),
+    re.compile(r"^the request could not be satisfied\.?$", re.I),
+    re.compile(r"^attention required!?", re.I),     # Cloudflare challenge
+    re.compile(r"^just a moment\.{0,3}$", re.I),   # Cloudflare challenge
+]
+
+
+def is_blocked_title(title) -> bool:
+    """True when a title is a CDN/WAF error page heading, not an article."""
+    t = (title or "").strip()
+    return any(r.search(t) for r in _BLOCKED_TITLE_RES)
 
 
 # crawl markers gain one row per article per run and, until now, were never
@@ -480,10 +505,17 @@ def discover_article_urls(page) -> list[dict]:
 def extract_article_content(page, url: str) -> dict | None:
     """
     Navigate to an article page and extract title + body text.
-    Returns dict with title, body_text, or None on failure.
+    Returns dict with title, body_text, or None on failure. When the site
+    answers with an HTTP error or a CDN block page, returns
+    {"blocked": True, "status": <code>, "title": <heading>} instead, so the
+    caller keeps the last good copy and never alerts on the error page.
     """
     try:
-        page.goto(url, wait_until="domcontentloaded", timeout=30000)
+        response = page.goto(url, wait_until="domcontentloaded", timeout=30000)
+        status = response.status if response is not None else None
+        if status is not None and status >= 400:
+            logger.warning("Blocked fetch for %s: HTTP %s", url, status)
+            return {"blocked": True, "status": status, "title": ""}
         page.wait_for_timeout(1000)
 
         # Wait for heading to render — try h1, fall back to h2
@@ -535,6 +567,10 @@ def extract_article_content(page, url: str) -> dict | None:
         if not title:
             logger.warning("No title found for %s", url)
             return None
+
+        if is_blocked_title(title):
+            logger.warning("Blocked fetch for %s: error page %r", url, title)
+            return {"blocked": True, "status": status, "title": title}
 
         return {
             "title": title,
@@ -923,7 +959,10 @@ def _error_alert_ctx():
     )
 
 
-MAX_RUN_SECONDS = int(os.getenv("SUPPORT_MAX_RUN_SECONDS", "1800"))  # 30 min default
+# 35 min: the slower 1.0s pacing needs ~25-30 min for ~430 articles, and the
+# run still ends before the gear shop crawler's :05 slot. Keep the unit's
+# TimeoutStartSec just above this.
+MAX_RUN_SECONDS = int(os.getenv("SUPPORT_MAX_RUN_SECONDS", "2100"))
 
 
 def _check_timeout(run_start: float, phase: str):
@@ -1023,6 +1062,8 @@ def main():
         # Phase 2: Visit each article and extract content
         is_initial = not has_any_article(conn)
         articles_data = []
+        blocked_total = 0
+        blocked_streak = 0
 
         for i, info in enumerate(article_infos):
             _check_timeout(run_start, f"article extraction ({i+1}/{len(article_infos)})")
@@ -1030,6 +1071,44 @@ def main():
             time.sleep(ARTICLE_DELAY)
 
             content = extract_article_content(page, info["url"])
+            if content and content.get("blocked"):
+                blocked_total += 1
+                blocked_streak += 1
+                if blocked_streak >= BLOCK_ABORT_AFTER:
+                    msg = (
+                        f"rivian.com refused {blocked_streak} support article fetches "
+                        f"in a row (last: HTTP {content.get('status')}, "
+                        f"{content.get('title') or 'no title'!r}). Stopped the run "
+                        "without saving or alerting on any changes."
+                    )
+                    logger.warning(msg)
+                    # One alert per block, not one per hourly run while it lasts.
+                    prev_run = conn.execute(
+                        "SELECT error_message FROM support_crawl_runs ORDER BY id DESC LIMIT 1"
+                    ).fetchone()
+                    already_alerted = bool(
+                        prev_run and (prev_run["error_message"] or "").startswith("rivian.com refused")
+                    )
+                    if not already_alerted:
+                        send_error_alert(
+                            "Support Crawl Blocked",
+                            msg,
+                            details=(
+                                f"Blocked so far: {blocked_total}\n"
+                                f"Extracted before stopping: {len(articles_data)} of {len(article_infos)}\n"
+                                f"Last blocked URL: {info['url']}"
+                            ),
+                            **_error_alert_ctx(),
+                        )
+                    _record_crawl_run(crawled_at, run_start, status="skipped",
+                                      article_count=current_count, error_message=msg)
+                    conn.close()
+                    browser.close()
+                    return
+                # Back off harder the longer the block lasts.
+                time.sleep(min(BLOCK_BACKOFF_SECONDS * blocked_streak, BLOCK_BACKOFF_MAX_SECONDS))
+                continue
+            blocked_streak = 0
             if content:
                 articles_data.append({
                     **info,
@@ -1043,6 +1122,8 @@ def main():
         browser.close()
 
     log(f"Extracted content from {len(articles_data)} articles")
+    if blocked_total:
+        log(f"Skipped {blocked_total} blocked article fetches (kept last good copies)")
 
     # Phase 3: Compare against database and detect changes
     changes = {
@@ -1086,7 +1167,13 @@ def main():
                 body_changed = old_hash != article["body_hash"]
                 url_changed = old_url != article["url"]
 
-                if title_changed and not is_initial:
+                # A stored error-page title means an earlier run saved a CDN
+                # block page. Repair the record silently instead of alerting.
+                quiet = is_initial or is_blocked_title(old_title)
+                if quiet and not is_initial and (title_changed or body_changed):
+                    log(f"Repaired {slug}: replaced stored error page {old_title!r}")
+
+                if title_changed and not quiet:
                     changes["title_changed"].append({
                         "slug": slug,
                         "url": article["url"],
@@ -1096,7 +1183,7 @@ def main():
                         "change_type": "title changed",
                     })
 
-                if body_changed and not is_initial:
+                if body_changed and not quiet:
                     # Get the previous body text from the latest snapshot
                     prev_snap = conn.execute(
                         "SELECT body_text FROM article_snapshots WHERE article_id = ? ORDER BY id DESC LIMIT 1",
@@ -1118,7 +1205,7 @@ def main():
                         "change_type": "content updated",
                     })
 
-                if url_changed and not is_initial:
+                if url_changed and not quiet:
                     changes["url_changed"].append({
                         "slug": slug,
                         "title": article["title"],

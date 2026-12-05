@@ -91,6 +91,9 @@ Optional settings:
 | `SUPPORT_DB_PATH` | `/opt/rivian-gearshop-crawler/support.db` | Support article database path |
 | `SUPPORT_ARTICLE_DELAY` | `1.0` | Seconds between article fetches |
 | `SUPPORT_MAX_ARTICLES` | `500` | Maximum articles to process per run |
+| `SUPPORT_MAX_RUN_SECONDS` | `2100` | Abort a support run after this many seconds (keep the unit's `TimeoutStartSec` just above it) |
+| `SUPPORT_BLOCK_ABORT_AFTER` | `10` | Stop a support run, with one "blocked" alert, after this many refused fetches in a row |
+| `SUPPORT_BLOCK_BACKOFF_SECONDS` | `5` | Extra wait after a refused fetch, multiplied by the streak length (capped at 30s) |
 | `DISCORD_WEBHOOK_URL` | _(empty)_ | Discord webhook for notifications |
 | `ADMIN_SECRET_KEY` | _(auto-generated)_ | Session signing key for admin panel |
 | `ADMIN_COOKIE_SECURE` | `1` | Mark the session cookie `Secure`. Set to `0` only when reaching the panel over plain HTTP (e.g. an SSH tunnel to `127.0.0.1:8111`), otherwise the browser withholds the cookie and every request bounces to `/login` |
