@@ -524,6 +524,22 @@ def discover_article_urls(page) -> list[dict]:
     return result
 
 
+def _document_only(route):
+    """Let the article HTML through and drop everything else.
+
+    A full article load makes ~80 requests to rivian.com (scripts, API calls,
+    fonts), so ~420 articles came to ~34k requests a run and tripped
+    CloudFront's per-IP rate limit for minutes at a time. The title and body
+    are in the server-rendered HTML. Only the "Related articles" block is added
+    by script, and the section-strip filters already drop it, so content
+    hashes come out the same.
+    """
+    if route.request.resource_type == "document":
+        route.continue_()
+    else:
+        route.abort()
+
+
 def extract_article_content(page, url: str) -> dict | None:
     """
     Navigate to an article page and extract title + body text.
@@ -1081,7 +1097,9 @@ def main():
             browser.close()
             return
 
-        # Phase 2: Visit each article and extract content
+        # Phase 2: Visit each article and extract content. Only the HTML
+        # document is fetched from here on (see _document_only).
+        context.route("**/*", _document_only)
         is_initial = not has_any_article(conn)
         articles_data = []
         blocked_total = 0

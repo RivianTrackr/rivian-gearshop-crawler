@@ -464,3 +464,15 @@ class TestCountsTowardBlock:
     def test_403_and_error_heading_count(self):
         assert counts_toward_block({"blocked": True, "status": 403, "title": ""})
         assert counts_toward_block({"blocked": True, "status": 200, "title": "403 ERROR"})
+
+
+def test_document_only_lets_html_through_and_drops_the_rest():
+    from unittest.mock import MagicMock
+    import support_crawler as sc
+
+    for kind, allowed in [("document", True), ("script", False), ("fetch", False), ("image", False)]:
+        route = MagicMock()
+        route.request.resource_type = kind
+        sc._document_only(route)
+        assert route.continue_.called is allowed
+        assert route.abort.called is (not allowed)
