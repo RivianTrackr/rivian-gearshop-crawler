@@ -204,9 +204,11 @@ To fix:
 4. Once HTTPS is confirmed end to end, add HSTS:
    `add_header Strict-Transport-Security "max-age=31536000; includeSubDomains" always;`
 
-Also worth doing: uncomment the `allow`/`deny all` Cloudflare-only block in
-the nginx config so the origin IP cannot be hit directly, bypassing
-Cloudflare's WAF and rate limiting entirely.
+The nginx config already refuses any connection that doesn't come from a
+Cloudflare edge (`geo $realip_remote_addr $from_cloudflare` → `return 444`),
+so the origin IP can't be hit directly to bypass Cloudflare's WAF and rate
+limiting. Keep that list in sync with Cloudflare's published ranges, and
+carry the same check into the 443 server block above.
 
 ### 2. Run the crawlers as a non-root user
 
