@@ -4,7 +4,6 @@ import logging
 
 from fastapi import APIRouter, Request, Depends
 from fastapi.responses import HTMLResponse, RedirectResponse
-from fastapi.templating import Jinja2Templates
 
 from admin.auth import verify_csrf
 from admin.db import get_admin_db
@@ -18,9 +17,7 @@ from admin.systemd import (
 logger = logging.getLogger("admin.deploy")
 
 router = APIRouter()
-templates = Jinja2Templates(
-    directory=os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "templates")
-)
+from admin.templating import templates  # noqa: E402
 
 # The working directory where the git repo lives
 DEPLOY_DIR = os.getenv("DEPLOY_DIR", "/opt/rivian-gearshop-crawler")

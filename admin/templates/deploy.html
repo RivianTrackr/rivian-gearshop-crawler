@@ -2,147 +2,123 @@
 {% block title %}Deploy{% endblock %}
 
 {% block content %}
-<h2>Deploy &amp; Services</h2>
+{% set page_sub = 'Pull the latest code and manage the systemd units.' %}
+{% include "_settings_head.html" %}
 
-{% if flash_message %}
-<article class="alert-{{ flash_type|default('info') }}">
-  {{ flash_message }}
-</article>
-{% endif %}
-
-<article>
-  <header><strong>Git Status</strong></header>
-  <table>
-    <tr><td>Directory</td><td><code>{{ deploy_dir }}</code></td></tr>
-    <tr><td>Branch</td><td><code>{{ git.branch }}</code></td></tr>
-    <tr><td>Latest Commit</td><td><code>{{ git.commit }}</code> {{ git.commit_msg }}</td></tr>
-    <tr>
-      <td>Updates Available</td>
-      <td>
-        {% if git.behind > 0 %}
-          <mark class="warning">{{ git.behind }} commit{{ 's' if git.behind != 1 else '' }} behind</mark>
-        {% elif git.error %}
-          <mark class="error">{{ git.error }}</mark>
-        {% else %}
-          Up to date
-        {% endif %}
-      </td>
-    </tr>
-  </table>
-  <footer>
-    <div role="group">
-      <form method="post" action="/deploy/pull" style="margin:0">
-        <input type="hidden" name="_csrf" value="{{ csrf_token }}">
-        <button type="submit" class="outline">Pull Only</button>
-      </form>
-      <form method="post" action="/deploy/pull-and-restart" style="margin:0" data-confirm="This will pull latest code and restart the admin UI. The page will briefly go down. Continue?">
-        <input type="hidden" name="_csrf" value="{{ csrf_token }}">
-        <button type="submit">Pull &amp; Restart Admin</button>
-      </form>
-    </div>
-  </footer>
-</article>
-
-<article>
-  <header><strong>Admin UI Service</strong></header>
-  <table>
-    <tr>
-      <td>Service</td>
-      <td><code>gearshop-admin.service</code></td>
-      <td>
-        {% if admin_installed %}
-          <mark class="success">Installed</mark>
-        {% else %}
-          <mark class="error">Not installed</mark>
-        {% endif %}
-      </td>
-    </tr>
-  </table>
-  <footer>
-    <div role="group">
-      {% if not admin_installed %}
-      <form method="post" action="/deploy/install-admin" style="margin:0">
-        <input type="hidden" name="_csrf" value="{{ csrf_token }}">
-        <button type="submit">Install Admin Service</button>
-      </form>
-      {% else %}
-      <form method="post" action="/deploy/restart-admin" style="margin:0" data-confirm="This will restart the admin UI. The page will briefly go down. Continue?">
-        <input type="hidden" name="_csrf" value="{{ csrf_token }}">
-        <button type="submit" class="outline secondary">Restart Admin UI</button>
-      </form>
-      {% endif %}
-    </div>
-  </footer>
-</article>
-
-<article>
-  <header><strong>Crawler Services</strong></header>
-  <p>Install and enable systemd units so crawlers run on a schedule and can be managed from this panel.</p>
-
-  <div style="overflow-x: auto;">
-    <table>
-      <thead>
-        <tr>
-          <th>Crawler</th>
-          <th>Service</th>
-          <th>Timer</th>
-          <th>Actions</th>
-        </tr>
-      </thead>
+<section class="card">
+  <div class="cap">
+    <h2>Code</h2>
+    <p>Pull only updates the files. Pull and restart also reloads this admin, which drops the page for a few seconds.</p>
+  </div>
+  <div class="inner">
+    <table class="kv">
       <tbody>
-        {% for unit in units %}
+        <tr><th scope="row">Folder</th><td><code>{{ deploy_dir }}</code></td></tr>
+        <tr><th scope="row">Branch</th><td><code>{{ git.branch }}</code></td></tr>
+        <tr><th scope="row">Commit</th><td><code>{{ git.commit }}</code> {{ git.commit_msg }}</td></tr>
         <tr>
-          <td><strong>{{ unit.display_name }}</strong></td>
+          <th scope="row">Updates</th>
           <td>
-            {% if unit.service_installed %}
-              <mark class="success">Installed</mark>
-            {% else %}
-              <mark class="error">Not installed</mark>
-            {% endif %}
+            {% if git.behind > 0 %}<span class="st warn">{{ git.behind }} commit{{ 's' if git.behind != 1 else '' }} behind</span>
+            {% elif git.error %}<span class="st bad">{{ git.error }}</span>
+            {% else %}<span class="st ok">Up to date</span>{% endif %}
           </td>
-          <td>
-            {% if unit.timer_active %}
-              <mark class="success">Active</mark>
-            {% elif unit.timer_installed %}
-              <mark class="warning">Stopped</mark>
-            {% else %}
-              <mark class="error">Not installed</mark>
-            {% endif %}
-          </td>
-          <td>
-            <div style="display:flex;flex-wrap:wrap;gap:4px;">
-              {% if not unit.service_installed or not unit.timer_installed %}
-              <form method="post" action="/deploy/install-units/{{ unit.id }}" style="margin:0">
+        </tr>
+      </tbody>
+    </table>
+  </div>
+  <div class="note actions">
+    <form method="post" action="/deploy/pull-and-restart" data-confirm="Pull the latest code and restart the admin. The page goes down for a few seconds. Continue?">
+      <input type="hidden" name="_csrf" value="{{ csrf_token }}">
+      <button type="submit">Pull and restart</button>
+    </form>
+    <form method="post" action="/deploy/pull">
+      <input type="hidden" name="_csrf" value="{{ csrf_token }}">
+      <button type="submit" class="outline">Pull only</button>
+    </form>
+  </div>
+</section>
+
+<section class="card">
+  <div class="cap">
+    <h2>Services</h2>
+    <p>Each crawler runs from a systemd service started by a timer.</p>
+  </div>
+  <div class="inner">
+    <table class="dt">
+      <thead><tr><th>Service</th><th>Installed</th><th>Timer</th><th>Actions</th></tr></thead>
+      <tbody>
+        <tr>
+          <td class="lbl">Admin<span class="q mono">gearshop-admin.service</span></td>
+          <td data-label="Installed"><span>{% if admin_installed %}<span class="st ok">Yes</span>{% else %}<span class="st bad">No</span>{% endif %}</span></td>
+          <td data-label="Timer"><span class="dim">None</span></td>
+          <td data-label="Actions">
+            <span class="actions">
+              {% if not admin_installed %}
+              <form method="post" action="/deploy/install-admin">
                 <input type="hidden" name="_csrf" value="{{ csrf_token }}">
-                <button type="submit" class="outline" style="padding:4px 12px">Install Units</button>
+                <button type="submit" class="outline sm">Install</button>
               </form>
               {% else %}
-              <form method="post" action="/deploy/run-now/{{ unit.id }}" style="margin:0">
+              <form method="post" action="/deploy/restart-admin" data-confirm="Restart the admin? The page goes down for a few seconds.">
                 <input type="hidden" name="_csrf" value="{{ csrf_token }}">
-                <button type="submit" class="outline" style="padding:4px 12px">Run Now</button>
+                <button type="submit" class="outline sm">Restart</button>
               </form>
-              <form method="post" action="/deploy/restart-crawler/{{ unit.id }}" style="margin:0" data-confirm="This will restart {{ unit.display_name }} (stop timer, run, restart timer). Continue?">
+              {% endif %}
+            </span>
+          </td>
+        </tr>
+        {% for unit in units %}
+        <tr>
+          <td class="lbl">{{ crawler_info(unit).label }}<span class="q mono">{{ unit.service_unit }}</span></td>
+          <td data-label="Installed">
+            <span>
+              {% if unit.service_installed and unit.timer_installed %}<span class="st ok">Yes</span>
+              {% elif unit.service_installed %}<span class="st warn">Timer missing</span>
+              {% else %}<span class="st bad">No</span>{% endif %}
+            </span>
+          </td>
+          <td data-label="Timer">
+            <span>
+              {% if unit.timer_active %}<span class="st ok">On</span>
+              {% elif unit.timer_installed %}<span class="st warn">Off</span>
+              {% else %}<span class="dim">None</span>{% endif %}
+            </span>
+          </td>
+          <td data-label="Actions">
+            <span class="actions">
+              {% if not unit.service_installed or not unit.timer_installed %}
+              <form method="post" action="/deploy/install-units/{{ unit.id }}">
                 <input type="hidden" name="_csrf" value="{{ csrf_token }}">
-                <button type="submit" class="outline secondary" style="padding:4px 12px">Restart</button>
+                <button type="submit" class="outline sm">Install</button>
+              </form>
+              {% else %}
+              <form method="post" action="/deploy/run-now/{{ unit.id }}">
+                <input type="hidden" name="_csrf" value="{{ csrf_token }}">
+                <button type="submit" class="outline sm">Run now</button>
+              </form>
+              <form method="post" action="/deploy/restart-crawler/{{ unit.id }}" data-confirm="Restart {{ crawler_info(unit).label }}? This stops the timer, runs once and starts the timer again.">
+                <input type="hidden" name="_csrf" value="{{ csrf_token }}">
+                <button type="submit" class="outline sm">Restart</button>
               </form>
               {% endif %}
               {% if unit.timer_active %}
-              <form method="post" action="/deploy/disable-timer/{{ unit.id }}" style="margin:0" data-confirm="This will stop scheduled runs for {{ unit.display_name }}. Continue?">
+              <form method="post" action="/deploy/disable-timer/{{ unit.id }}" data-confirm="Stop scheduled runs for {{ crawler_info(unit).label }}?">
                 <input type="hidden" name="_csrf" value="{{ csrf_token }}">
-                <button type="submit" class="outline secondary" style="padding:4px 12px">Disable Timer</button>
+                <button type="submit" class="outline sm">Timer off</button>
               </form>
               {% elif unit.timer_installed %}
-              <form method="post" action="/deploy/enable-timer/{{ unit.id }}" style="margin:0">
+              <form method="post" action="/deploy/enable-timer/{{ unit.id }}">
                 <input type="hidden" name="_csrf" value="{{ csrf_token }}">
-                <button type="submit" class="outline" style="padding:4px 12px">Enable Timer</button>
+                <button type="submit" class="outline sm">Timer on</button>
               </form>
               {% endif %}
-            </div>
+            </span>
           </td>
         </tr>
         {% endfor %}
       </tbody>
     </table>
   </div>
-</article>
+</section>
 {% endblock %}

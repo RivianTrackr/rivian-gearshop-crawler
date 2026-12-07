@@ -2,55 +2,45 @@
 {% block title %}Settings{% endblock %}
 
 {% block content %}
-<h2>Settings</h2>
+{% set page_sub = 'Shared settings, deploys and your password. Each crawler keeps its own config and alerts.' %}
+{% include "_settings_head.html" %}
 
-{% if flash_message %}
-<article aria-label="alert" class="alert-{{ flash_type|default('info') }}">
-  {{ flash_message }}
-</article>
-{% endif %}
+<section class="card">
+  <div class="cap">
+    <h2>Crawlers</h2>
+    <p>Settings that belong to one crawler.</p>
+  </div>
+  <div class="inner">
+    <table class="dt">
+      <thead><tr><th>Crawler</th><th>Config</th><th>Alerts</th></tr></thead>
+      <tbody>
+        {% for script in scripts %}
+        {% set ci = crawler_info(script) %}
+        <tr>
+          <td class="lbl">{{ ci.label }}<span class="q">{{ script.display_name }}</span></td>
+          <td data-label="Config"><a href="/scripts/{{ script.id }}/config">Edit config</a></td>
+          <td data-label="Alerts"><a href="/scripts/{{ script.id }}/notifications">Email, Discord, social</a></td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</section>
 
-<article>
-  <header><strong>Global Configuration</strong></header>
-  <p>Shared settings used by all crawlers: email API key, sender, recipients, Discord webhook, and admin options.</p>
-  <a href="/settings/global-config" role="button" class="outline">Edit Global Config</a>
-</article>
-
-<article>
-  <header><strong>Per-Crawler Configuration</strong></header>
-  <p>Each crawler has its own settings (URLs, database paths, throttling). Edit them from the script detail page.</p>
-  {% for script in scripts %}
-  <a href="/scripts/{{ script.id }}/config" role="button" class="outline secondary" style="margin-right: 0.5rem; margin-bottom: 0.5rem;">
-    {{ script.display_name }} Config
-  </a>
-  {% endfor %}
-</article>
-
-<article>
-  <header><strong>Notifications</strong></header>
-  <p>Email and Discord notification settings are configured per script.</p>
-  {% for script in scripts %}
-  <a href="/scripts/{{ script.id }}/notifications" role="button" class="outline secondary" style="margin-right: 0.5rem; margin-bottom: 0.5rem;">
-    {{ script.display_name }} Notifications
-  </a>
-  {% endfor %}
-</article>
-
-<article>
-  <header><strong>Change Password</strong></header>
-  <form method="post" action="/settings/password">
+<section class="card">
+  <div class="cap">
+    <h2>Password</h2>
+    <p>At least 8 characters.</p>
+  </div>
+  <form class="inner" method="post" action="/settings/password" style="max-width: 480px; padding-top: 20px; padding-bottom: 20px">
     <input type="hidden" name="_csrf" value="{{ csrf_token }}">
-
-    <label for="current_password">Current Password</label>
-    <input type="password" id="current_password" name="current_password" required>
-
-    <label for="new_password">New Password</label>
-    <input type="password" id="new_password" name="new_password" required minlength="8">
-
-    <label for="confirm_password">Confirm New Password</label>
-    <input type="password" id="confirm_password" name="confirm_password" required minlength="8">
-
-    <button type="submit">Change Password</button>
+    <label for="current_password">Current password</label>
+    <input type="password" id="current_password" name="current_password" autocomplete="current-password" required>
+    <label for="new_password">New password</label>
+    <input type="password" id="new_password" name="new_password" autocomplete="new-password" required minlength="8">
+    <label for="confirm_password">Confirm new password</label>
+    <input type="password" id="confirm_password" name="confirm_password" autocomplete="new-password" required minlength="8">
+    <button type="submit">Change password</button>
   </form>
-</article>
+</section>
 {% endblock %}

@@ -1,0 +1,31 @@
+{# Shared bits for the data list pages. #}
+
+{% macro run_line(run) -%}
+  {%- if not run -%}No runs yet.
+  {%- elif run.status == 'success' -%}Last run OK, {{ run.started_at|ago }}.
+  {%- elif run.status == 'skipped' -%}Last run blocked {{ run.started_at|ago }}. Showing the last good data.
+  {%- else -%}Last run failed {{ run.started_at|ago }}. Showing the last good data.
+  {%- endif -%}
+{%- endmacro %}
+
+{% macro tools(action, q, show, counts, placeholder, removed_label='Removed') -%}
+<div class="tools">
+  <form method="get" action="{{ action }}" role="search">
+    <input type="hidden" name="show" value="{{ show }}">
+    <input type="search" name="q" value="{{ q }}" placeholder="{{ placeholder }}" aria-label="{{ placeholder }}">
+    <button type="submit" class="outline">Search</button>
+  </form>
+  <nav class="seg" aria-label="Show">
+    {% for key, label in [('live', 'Live'), ('removed', removed_label), ('all', 'All')] %}
+    <a href="{{ action }}?show={{ key }}{% if q %}&q={{ q|urlencode }}{% endif %}" {% if show == key %}aria-current="true"{% endif %}>{{ label }} <span class="num dim">{{ counts[key] }}</span></a>
+    {% endfor %}
+  </nav>
+</div>
+{%- endmacro %}
+
+{% macro exports(csv, json) -%}
+<span class="actions">
+  <a class="btn sm" href="{{ csv }}" download>CSV</a>
+  <a class="btn sm" href="{{ json }}" download>JSON</a>
+</span>
+{%- endmacro %}

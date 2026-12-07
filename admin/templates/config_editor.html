@@ -2,15 +2,9 @@
 {% block title %}Config — {{ script.display_name }}{% endblock %}
 
 {% block content %}
-<hgroup>
-  <h2>Configuration — {{ script.display_name }}</h2>
-  <p>Crawler-specific settings <small>({{ script.env_file_path }})</small></p>
-</hgroup>
-
-<p>
-  Shared settings (email, Discord, admin) are on the
-  <a href="/settings/global-config">Global Configuration</a> page.
-</p>
+{% set page_sub = 'Settings for this crawler only. Shared settings are under Settings, Shared config.' %}
+{% include "_crawler_head.html" %}
+<p class="dim">File: <code>{{ script.env_file_path }}</code></p>
 
 <form method="post" action="/scripts/{{ script.id }}/config">
   <input type="hidden" name="_csrf" value="{{ csrf_token }}">

@@ -2,16 +2,9 @@
 {% block title %}Global Configuration{% endblock %}
 
 {% block content %}
-<hgroup>
-  <h2>Global Configuration</h2>
-  <p>Shared settings used by all crawlers <small>({{ env_path }})</small></p>
-</hgroup>
-
-{% if flash_message %}
-<article class="alert-{{ flash_type|default('info') }}">
-  {{ flash_message }}
-</article>
-{% endif %}
+{% set page_sub = 'Settings every crawler reads.' %}
+{% include "_settings_head.html" %}
+<p class="dim">File: <code>{{ env_path }}</code></p>
 
 <form method="post" action="/settings/global-config">
   <input type="hidden" name="_csrf" value="{{ csrf_token }}">

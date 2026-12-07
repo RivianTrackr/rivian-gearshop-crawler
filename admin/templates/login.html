@@ -1,32 +1,28 @@
 <!DOCTYPE html>
-<html lang="en" data-theme="dark">
+<html lang="en">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Login — RivianCrawlr</title>
-  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@picocss/pico@2/css/pico.min.css">
-  <link rel="stylesheet" href="/static/style.css?v=10">
+  <title>Log in · RivianCrawlr</title>
+  <link rel="stylesheet" href="/static/style.css?v=21">
 </head>
 <body>
-  <div class="brand-gradient"></div>
-  <main class="container" style="max-width: 400px; margin-top: 10vh;">
+  <main class="login">
     <article>
-      <header>
-        <h2 class="brand-name">Rivian<span class="brand-accent">Crawlr</span></h2>
-      </header>
+      <h1>RivianCrawlr</h1>
 
       {% if error %}
-      <p style="color: #ef4444;">{{ error }}</p>
+      <div class="alert-error" role="alert">{{ error }}</div>
       {% endif %}
 
       <form method="post" action="/login">
         <label for="username">Username</label>
-        <input type="text" id="username" name="username" required autofocus>
+        <input type="text" id="username" name="username" autocomplete="username" required autofocus>
 
         <label for="password">Password</label>
-        <input type="password" id="password" name="password" required>
+        <input type="password" id="password" name="password" autocomplete="current-password" required>
 
-        <button type="submit">Login</button>
+        <button type="submit">Log in</button>
       </form>
     </article>
   </main>

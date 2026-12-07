@@ -6,7 +6,6 @@ from datetime import datetime, timezone
 import requests as http_requests
 from fastapi import APIRouter, Request, Form, Depends
 from fastapi.responses import HTMLResponse, RedirectResponse
-from fastapi.templating import Jinja2Templates
 
 from admin.db import get_admin_db
 from admin.auth import verify_csrf
@@ -15,9 +14,7 @@ from admin.routes.helpers import get_script as _get_script
 logger = logging.getLogger("admin.notifications")
 
 router = APIRouter()
-templates = Jinja2Templates(
-    directory=os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "templates")
-)
+from admin.templating import templates  # noqa: E402
 
 
 def _parse_hex_color(hex_str: str) -> int:

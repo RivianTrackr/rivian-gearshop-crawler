@@ -1,75 +1,41 @@
 {% extends "base.html" %}
-{% block title %}{{ product.title }} — {{ script.display_name }}{% endblock %}
+{% block title %}{{ product.title or product.handle }} · Gear Shop{% endblock %}
 
 {% block content %}
-<hgroup>
-  <h2>{{ product.title or product.handle }}</h2>
-  <p>
-    <code>{{ product.handle }}</code>
-    {% if product.vendor %} | {{ product.vendor }}{% endif %}
-    {% if product.product_type %} | {{ product.product_type }}{% endif %}
-  </p>
-</hgroup>
+{% set page_title = product.title or product.handle %}
+{% set page_sub = [product.product_type, product.vendor]|select|join(' · ') %}
+{% include "_crawler_head.html" %}
 
-{% if product.url %}
-<p><a href="{{ product.url }}" target="_blank" rel="noopener">View on store</a></p>
-{% endif %}
-
-<table>
-  <tr><td><strong>Product ID</strong></td><td>{{ product.product_id }}</td></tr>
-  <tr><td><strong>Created</strong></td><td><span class="utc-time" data-utc="{{ product.created_at or '' }}">{{ product.created_at or '—' }}</span></td></tr>
-  <tr><td><strong>Updated</strong></td><td><span class="utc-time" data-utc="{{ product.updated_at or '' }}">{{ product.updated_at or '—' }}</span></td></tr>
-</table>
-
-<h3>Variants</h3>
-<div style="overflow-x: auto;">
-  <table>
-    <thead>
-      <tr>
-        <th>Variant</th>
-        <th>SKU</th>
-        <th>Price</th>
-        <th>Compare At</th>
-        <th>Available</th>
-        <th>Last Seen</th>
-        <th></th>
-      </tr>
-    </thead>
-    <tbody>
-      {% for v in variants %}
-      <tr>
-        <td>{{ v.title or 'Default' }}</td>
-        <td><code>{{ v.sku or '—' }}</code></td>
-        <td>
-          {% if v.price_cents is not none %}
-            ${{ "%.2f"|format(v.price_cents / 100) }}
-          {% else %}
-            —
-          {% endif %}
-        </td>
-        <td>
-          {% if v.compare_at_cents is not none %}
-            ${{ "%.2f"|format(v.compare_at_cents / 100) }}
-          {% else %}
-            —
-          {% endif %}
-        </td>
-        <td>
-          {% if v.available == 1 %}
-            <mark>In Stock</mark>
-          {% elif v.available == 0 %}
-            Sold Out
-          {% else %}
-            —
-          {% endif %}
-        </td>
-        <td><span class="utc-time" data-utc="{{ v.crawled_at or '' }}">{{ v.crawled_at or '—' }}</span></td>
-        <td><a href="/data/{{ script.id }}/variants/{{ v.variant_id }}/history">History</a></td>
-      </tr>
-      {% endfor %}
-    </tbody>
-  </table>
-</div>
-
-<p><a href="/data/{{ script.id }}/products">&larr; Back to products</a></p>
+<section class="card">
+  <div class="cap cap-row">
+    <div>
+      <h2>Variants</h2>
+      <p>Price and stock from the last change. History shows every change for one variant.</p>
+    </div>
+    {% if product.url %}<a class="btn sm" href="{{ product.url }}" target="_blank" rel="noopener">View on store</a>{% endif %}
+  </div>
+  <div class="inner">
+    <table class="dt">
+      <thead>
+        <tr><th>Variant</th><th class="r">Price</th><th>Stock</th><th>Last change</th><th></th></tr>
+      </thead>
+      <tbody>
+        {% for v in variants %}
+        <tr>
+          <td class="lbl">{{ v.title or 'Default' }}{% if v.sku %}<span class="q mono">{{ v.sku }}</span>{% endif %}</td>
+          <td data-label="Price" class="r num nowrap">
+            {% if v.price_cents is not none %}{{ v.price_cents|money }}{% if v.compare_at_cents %} <s class="dim">{{ v.compare_at_cents|money }}</s>{% endif %}{% else %}<span class="dim">None</span>{% endif %}
+          </td>
+          <td data-label="Stock"><span>{% if v.available == 1 %}<span class="st ok">In stock</span>{% elif v.available == 0 %}<span class="st bad">Sold out</span>{% else %}<span class="dim">Unknown</span>{% endif %}</span></td>
+          <td data-label="Last change"><span class="mono nowrap">{{ v.crawled_at|when }}</span></td>
+          <td data-label="History"><a href="/data/{{ script.id }}/variants/{{ v.variant_id }}/history">History</a></td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  <div class="note">
+    <span class="mono">{{ product.handle }}</span> · ID <span class="mono">{{ product.product_id }}</span> · Shopify updated <span class="mono">{{ product.updated_at|when('date') }}</span>
+  </div>
+</section>
 {% endblock %}
