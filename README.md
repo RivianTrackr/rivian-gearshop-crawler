@@ -122,13 +122,15 @@ This installs dependencies, sets up a Python venv with Playwright, and enables s
 
 Timers fire on fixed wall-clock slots rather than "60 minutes after the last
 run finished", so they never drift into each other and launch three headless
-Chromium instances at once:
+Chromium instances at once. Support runs every 6 hours, not hourly: it fetches
+about 1,000 rivian.com pages per run, which trips rivian.com's per-IP rate
+limit while it runs, so Offers (also on rivian.com) sits outside that window.
 
 | Crawler | Slot |
 |---|---|
 | Gear Shop | every hour at `:05` |
-| Support Articles | every hour at `:25` |
-| Offers | every hour at `:45` |
+| Support Articles | every 6 hours at `:25` (00, 06, 12, 18 UTC) |
+| Offers | every hour at `:20` |
 
 ### Manual Run
 
