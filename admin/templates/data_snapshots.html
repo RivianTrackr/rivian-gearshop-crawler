@@ -3,70 +3,42 @@
 
 {% block content %}
 {% if snapshots %}
-<hgroup>
-  <h2>{{ snapshots[0].product_title }} — {{ snapshots[0].variant_title or 'Default' }}</h2>
-  <p>Variant ID: {{ variant_id }} | Last {{ snapshots|length }} snapshots</p>
-</hgroup>
+{% set page_title = snapshots[0].product_title ~ ', ' ~ (snapshots[0].variant_title or 'Default') %}
+{% set page_sub = 'Variant ' ~ variant_id ~ '. The last ' ~ (snapshots|length) ~ ' snapshots.' %}
 {% else %}
-<h2>Variant {{ variant_id }}</h2>
-<p>No snapshot history found.</p>
+{% set page_title = 'Variant ' ~ variant_id %}
+{% set page_sub = 'No history yet.' %}
 {% endif %}
-
-{% if snapshots and snapshots|length > 1 %}
-<article>
-  <header><strong>Price &amp; Availability History</strong></header>
-  <div style="position:relative;height:300px;">
-    <canvas id="historyChart"></canvas>
-  </div>
-</article>
-{% endif %}
+{% include "_crawler_head.html" %}
 
 {% if snapshots %}
-<div style="overflow-x: auto;">
-  <table>
-    <thead>
-      <tr>
-        <th>Crawled At</th>
-        <th>Price</th>
-        <th>Compare At</th>
-        <th>Available</th>
-      </tr>
-    </thead>
-    <tbody>
-      {% for s in snapshots %}
-      <tr>
-        <td><span class="utc-time" data-utc="{{ s.crawled_at }}">{{ s.crawled_at }}</span></td>
-        <td>
-          {% if s.price_cents is not none %}
-            ${{ "%.2f"|format(s.price_cents / 100) }}
-          {% else %}
-            —
-          {% endif %}
-        </td>
-        <td>
-          {% if s.compare_at_cents is not none %}
-            ${{ "%.2f"|format(s.compare_at_cents / 100) }}
-          {% else %}
-            —
-          {% endif %}
-        </td>
-        <td>
-          {% if s.available == 1 %}
-            <mark>In Stock</mark>
-          {% elif s.available == 0 %}
-            Sold Out
-          {% else %}
-            —
-          {% endif %}
-        </td>
-      </tr>
-      {% endfor %}
-    </tbody>
-  </table>
-</div>
+<section class="card">
+  <div class="cap">
+    <h2>History</h2>
+    <p>Newest first. All times Eastern.</p>
+  </div>
+  {% if snapshots|length > 1 %}
+  <div class="inner" style="padding-top: 16px">
+    <div style="position: relative; height: 260px"><canvas id="historyChart"></canvas></div>
+  </div>
+  {% endif %}
+  <div class="inner">
+    <table class="dt">
+      <thead><tr><th>Seen</th><th class="r">Price</th><th>Stock</th></tr></thead>
+      <tbody>
+        {% for s in snapshots %}
+        <tr>
+          <td class="lbl"><span class="mono nowrap">{{ s.crawled_at|when }}</span></td>
+          <td data-label="Price" class="r num nowrap">{% if s.price_cents is not none %}{{ s.price_cents|money }}{% if s.compare_at_cents %} <s class="dim">{{ s.compare_at_cents|money }}</s>{% endif %}{% else %}<span class="dim">None</span>{% endif %}</td>
+          <td data-label="Stock"><span>{% if s.available == 1 %}<span class="st ok">In stock</span>{% elif s.available == 0 %}<span class="st bad">Sold out</span>{% else %}<span class="dim">Unknown</span>{% endif %}</span></td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</section>
 {% endif %}
 
-<p><a href="javascript:history.back()">&larr; Back</a></p>
 
 {% if snapshots and snapshots|length > 1 %}
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4/dist/chart.umd.min.js"></script>
@@ -118,7 +90,7 @@
       maintainAspectRatio: false,
       interaction: { mode: "index", intersect: false },
       plugins: {
-        legend: { labels: { color: "#ece9e4" } },
+        legend: { labels: { color: "#1d1d1f" } },
         tooltip: {
           callbacks: {
             label: function(ctx) {
@@ -132,8 +104,8 @@
       },
       scales: {
         x: {
-          ticks: { color: "#a6a39c", maxTicksLimit: 12 },
-          grid: { color: "rgba(255,255,255,0.06)" }
+          ticks: { color: "#6e6e73", maxTicksLimit: 12 },
+          grid: { color: "#e5e5ea" }
         },
         y: {
           type: "linear",
@@ -143,16 +115,16 @@
             color: "#0071e3",
             callback: function(v) { return "$" + v.toFixed(0); }
           },
-          grid: { color: "rgba(255,255,255,0.06)" }
+          grid: { color: "#e5e5ea" }
         },
         y1: {
           type: "linear",
           position: "right",
           min: -0.1,
           max: 1.1,
-          title: { display: true, text: "Availability", color: "#34c759" },
+          title: { display: true, text: "Availability", color: "#0a5e2a" },
           ticks: {
-            color: "#34c759",
+            color: "#0a5e2a",
             stepSize: 1,
             callback: function(v) { return v === 1 ? "In Stock" : v === 0 ? "Sold Out" : ""; }
           },

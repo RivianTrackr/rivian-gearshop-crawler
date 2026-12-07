@@ -1,71 +1,51 @@
 {% extends "base.html" %}
-{% block title %}Articles — {{ script.display_name }}{% endblock %}
+{% import "_list.html" as list %}
+{% block title %}Articles · Support{% endblock %}
 
 {% block content %}
-<hgroup>
-  <h2>Support Articles — {{ script.display_name }}</h2>
-  <p>{{ total }} articles total</p>
-</hgroup>
+{% set page_sub = list.run_line(last_run) %}
+{% include "_crawler_head.html" %}
+{% set base = '/data/' ~ script.id ~ '/articles' %}
 
-<form method="get" action="/data/{{ script.id }}/articles" style="margin-bottom: 1rem;">
-  <div role="group">
-    <input type="text" name="q" value="{{ q }}" placeholder="Search by title or slug...">
-    <button type="submit">Search</button>
+<section class="card">
+  <div class="cap cap-row">
+    <div>
+      <h2>Articles</h2>
+      <p>Rivian support articles, most recently changed first.</p>
+    </div>
+    {{ list.exports('/data/' ~ script.id ~ '/export-articles.csv', '/data/' ~ script.id ~ '/export-articles.json') }}
   </div>
-</form>
-
-<div style="overflow-x: auto;">
-  <table>
-    <thead>
-      <tr>
-        <th>Title</th>
-        <th>Slug</th>
-        <th>Category</th>
-        <th>Status</th>
-        <th>Snapshots</th>
-        <th>Last Updated</th>
-        <th></th>
-      </tr>
-    </thead>
-    <tbody>
-      {% for a in articles %}
-      <tr>
-        <td>{{ a.title or '—' }}</td>
-        <td><code>{{ a.slug }}</code></td>
-        <td>{{ a.category or '—' }}</td>
-        <td>
-          {% if a.removed %}
-            <mark class="error">Removed</mark>
-          {% else %}
-            <mark>Active</mark>
-          {% endif %}
-        </td>
-        <td>{{ a.snapshot_count }}</td>
-        <td><span class="utc-time" data-utc="{{ a.updated_at }}">{{ a.updated_at }}</span></td>
-        <td><a href="/data/{{ script.id }}/articles/{{ a.id }}">View</a></td>
-      </tr>
-      {% endfor %}
-    </tbody>
-  </table>
-</div>
-
-{% if total_pages > 1 %}
-<nav style="text-align: center;">
-  {% if page > 1 %}
-    <a href="/data/{{ script.id }}/articles?page={{ page - 1 }}&q={{ q }}">&larr; Previous</a>
+  {{ list.tools(base, q, show, counts, 'Search title or slug') }}
+  {% if articles %}
+  <div class="inner">
+    <table class="dt">
+      <thead>
+        <tr><th>Article</th><th>Changed</th><th>First seen</th><th class="r">Versions</th></tr>
+      </thead>
+      <tbody>
+        {% for a in articles %}
+        <tr>
+          <td class="lbl">
+            <a href="{{ base }}/{{ a.id }}">{{ a.title or a.slug }}</a>
+            {% if a.removed %}<span class="pill off">Removed</span>{% endif %}
+            {% if a.category %}<span class="q">{{ a.category }}</span>{% endif %}
+          </td>
+          <td data-label="Changed"><span class="mono nowrap">{{ a.updated_at|when('date') }}</span></td>
+          <td data-label="First seen"><span class="mono nowrap">{{ a.first_seen_at|when('date') }}</span></td>
+          <td data-label="Versions" class="r num">{{ a.snapshot_count }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}
+  <p class="empty">{% if q %}Nothing matches “{{ q }}”.{% else %}No articles here.{% endif %}</p>
   {% endif %}
-  <span style="margin: 0 1rem;">Page {{ page }} of {{ total_pages }}</span>
-  {% if page < total_pages %}
-    <a href="/data/{{ script.id }}/articles?page={{ page + 1 }}&q={{ q }}">Next &rarr;</a>
+  {% if total_pages > 1 %}
+  <div class="note">
+    {% set base_url = base ~ '?show=' ~ show ~ ('&q=' ~ q|urlencode if q else '') ~ '&' %}
+    {% include "_pager.html" %}
+  </div>
   {% endif %}
-</nav>
-{% endif %}
-
-<p>
-  <a href="/data/{{ script.id }}/export-articles.csv" role="button" class="outline secondary" style="padding:4px 12px;display:inline-block">Export CSV</a>
-  <a href="/data/{{ script.id }}/export-articles.json" role="button" class="outline secondary" style="padding:4px 12px;display:inline-block">Export JSON</a>
-  |
-  <a href="/data/{{ script.id }}/support-crawl-history">View Crawl History</a> |
-  <a href="/scripts/{{ script.id }}">&larr; Back to script detail</a>
-</p>
+</section>
 {% endblock %}

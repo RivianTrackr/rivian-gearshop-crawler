@@ -5,7 +5,6 @@ import logging
 
 from fastapi import APIRouter, Request, Form, Depends, HTTPException
 from fastapi.responses import HTMLResponse
-from fastapi.templating import Jinja2Templates
 
 from admin.db import get_admin_db
 from admin.auth import verify_password, hash_password, verify_csrf
@@ -14,16 +13,14 @@ from admin.config import HIDDEN_CONFIG_KEYS, SENSITIVE_KEYS, KNOWN_ENV_KEYS, GLO
 logger = logging.getLogger("admin.settings")
 
 router = APIRouter()
-templates = Jinja2Templates(
-    directory=os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "templates")
-)
+from admin.templating import templates  # noqa: E402
 
 
 @router.get("/settings", response_class=HTMLResponse)
 def settings_page(request: Request):
     conn = get_admin_db()
     try:
-        scripts = conn.execute("SELECT id, display_name FROM managed_scripts ORDER BY id").fetchall()
+        scripts = conn.execute("SELECT id, name, display_name FROM managed_scripts ORDER BY id").fetchall()
     finally:
         conn.close()
 
@@ -68,7 +65,7 @@ def change_password(request: Request,
 def _settings_response(request: Request, flash: str = None, flash_type: str = "info"):
     conn = get_admin_db()
     try:
-        scripts = conn.execute("SELECT id, display_name FROM managed_scripts ORDER BY id").fetchall()
+        scripts = conn.execute("SELECT id, name, display_name FROM managed_scripts ORDER BY id").fetchall()
     finally:
         conn.close()
 

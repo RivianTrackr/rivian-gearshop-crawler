@@ -1,0 +1,10 @@
+{% set path = request.url.path %}
+<div class="page-head">
+  <h1>Settings</h1>
+  {% if page_sub %}<p>{{ page_sub }}</p>{% endif %}
+</div>
+<nav class="subnav" aria-label="Settings">
+  <a href="/settings" {% if path == '/settings' %}aria-current="page"{% endif %}>General</a>
+  <a href="/settings/global-config" {% if path == '/settings/global-config' %}aria-current="page"{% endif %}>Shared config</a>
+  <a href="/deploy" {% if path.startswith('/deploy') %}aria-current="page"{% endif %}>Deploy</a>
+</nav>

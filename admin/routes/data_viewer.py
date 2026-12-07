@@ -6,17 +6,48 @@ import math
 
 from fastapi import APIRouter, Request, Query
 from fastapi.responses import HTMLResponse, RedirectResponse, StreamingResponse
-from fastapi.templating import Jinja2Templates
 
 from admin.db import get_crawler_db
 from admin.routes.helpers import get_script as _get_script
 
 router = APIRouter()
-templates = Jinja2Templates(
-    directory=os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "templates")
-)
+from admin.templating import templates  # noqa: E402
 
 PAGE_SIZE = 50
+
+SHOW_CHOICES = ("live", "removed", "all")
+
+
+def _show(value: str) -> str:
+    return value if value in SHOW_CHOICES else "live"
+
+
+def _like(q: str) -> str:
+    return f"%{q}%"
+
+
+def _list_context(request, script, page, total, q, show, counts, **extra):
+    ctx = {
+        "request": request,
+        "script": script,
+        "page": page,
+        "total_pages": max(1, math.ceil(total / PAGE_SIZE)),
+        "total": total,
+        "q": q,
+        "show": show,
+        "counts": counts,
+        "csrf_token": request.state.csrf_token,
+    }
+    ctx.update(extra)
+    return ctx
+
+
+def _last_run(cdb, table: str):
+    try:
+        return cdb.execute(f"SELECT * FROM {table} ORDER BY id DESC LIMIT 1").fetchone()
+    except Exception:
+        return None
+
 VARIANT_HISTORY_LIMIT = 100
 SNAPSHOT_HISTORY_LIMIT = 100
 
@@ -98,61 +129,59 @@ def export_csv(script_id: int):
 @router.get("/data/{script_id}/products", response_class=HTMLResponse)
 def products_list(request: Request, script_id: int,
                   page: int = Query(1, ge=1),
-                  q: str = Query("")):
+                  q: str = Query(""),
+                  show: str = Query("live")):
     script = _get_script(script_id)
     if not script or not script["db_path"] or not os.path.exists(script["db_path"]):
         return RedirectResponse("/", status_code=303)
+    show = _show(show)
 
     cdb = get_crawler_db(script["db_path"])
     try:
-        # Count total
-        if q:
-            count_row = cdb.execute(
-                "SELECT COUNT(*) as cnt FROM products WHERE title LIKE ? OR handle LIKE ?",
-                (f"%{q}%", f"%{q}%"),
-            ).fetchone()
-        else:
-            count_row = cdb.execute("SELECT COUNT(*) as cnt FROM products").fetchone()
-
-        total = count_row["cnt"]
-        total_pages = max(1, math.ceil(total / PAGE_SIZE))
-        offset = (page - 1) * PAGE_SIZE
-
-        if q:
-            products = cdb.execute(
-                """SELECT p.*, COUNT(v.variant_id) as variant_count
-                   FROM products p
-                   LEFT JOIN variants v ON v.product_id = p.product_id
-                   WHERE p.title LIKE ? OR p.handle LIKE ?
-                   GROUP BY p.product_id
-                   ORDER BY p.title
-                   LIMIT ? OFFSET ?""",
-                (f"%{q}%", f"%{q}%", PAGE_SIZE, offset),
-            ).fetchall()
-        else:
-            products = cdb.execute(
-                """SELECT p.*, COUNT(v.variant_id) as variant_count
-                   FROM products p
-                   LEFT JOIN variants v ON v.product_id = p.product_id
-                   GROUP BY p.product_id
-                   ORDER BY p.title
-                   LIMIT ? OFFSET ?""",
-                (PAGE_SIZE, offset),
-            ).fetchall()
+        # "Live" = seen on the latest crawl (crawl_markers holds one row per
+        # product per run). Snapshots are only written when something
+        # changes, so the newest snapshot is the last change, not last seen.
+        latest = cdb.execute("SELECT MAX(crawled_at) AS m FROM crawl_markers").fetchone()["m"]
+        live_ids = {r[0] for r in cdb.execute(
+            "SELECT product_id FROM crawl_markers WHERE crawled_at = ?", (latest,)
+        )} if latest else set()
+        rows = cdb.execute(
+            """SELECT p.*,
+                      COUNT(v.variant_id) AS variant_count,
+                      MIN(s.price_cents) AS min_price,
+                      MAX(s.price_cents) AS max_price,
+                      SUM(CASE WHEN s.available THEN 1 ELSE 0 END) AS in_stock,
+                      MAX(s.crawled_at) AS last_change
+               FROM products p
+               LEFT JOIN variants v ON v.product_id = p.product_id
+               LEFT JOIN snapshots s ON s.variant_id = v.variant_id
+                    AND s.crawled_at = (SELECT MAX(s2.crawled_at) FROM snapshots s2
+                                        WHERE s2.variant_id = v.variant_id)
+               WHERE (? = '' OR p.title LIKE ? OR p.handle LIKE ? OR p.vendor LIKE ?)
+               GROUP BY p.product_id
+               ORDER BY p.title COLLATE NOCASE""",
+            (q, _like(q), _like(q), _like(q)),
+        ).fetchall()
+        last_run = _last_run(cdb, "crawl_runs")
     finally:
         cdb.close()
 
-    return templates.TemplateResponse(request, "data_products.html", {
-        "request": request,
-        "script": script,
-        "products": products,
-        "page": page,
-        "total_pages": total_pages,
-        "total": total,
-        "q": q,
-        "csrf_token": request.state.csrf_token,
-    })
-
+    items = [dict(r, live=(r["product_id"] in live_ids)) for r in rows]
+    counts = {
+        "live": sum(1 for i in items if i["live"]),
+        "removed": sum(1 for i in items if not i["live"]),
+        "all": len(items),
+    }
+    if show == "live":
+        items = [i for i in items if i["live"]]
+    elif show == "removed":
+        items = [i for i in items if not i["live"]]
+    total = len(items)
+    offset = (page - 1) * PAGE_SIZE
+    return templates.TemplateResponse(request, "data_products.html", _list_context(
+        request, script, page, total, q, show, counts,
+        products=items[offset:offset + PAGE_SIZE], last_run=last_run,
+    ))
 
 @router.get("/data/{script_id}/products/{product_id}", response_class=HTMLResponse)
 def product_detail(request: Request, script_id: int, product_id: int):
@@ -234,70 +263,53 @@ def variant_history(request: Request, script_id: int, variant_id: int):
     })
 
 
-@router.get("/data/{script_id}/crawl-history", response_class=HTMLResponse)
-def crawl_history(request: Request, script_id: int, page: int = Query(1, ge=1)):
+def _runs_page(request: Request, script_id: int, page: int, problems: bool, db_type: str):
+    """Run history from the *_crawl_runs tables: status, counts, changes,
+    duration and the error for runs that didn't succeed."""
+    from admin.routes.dashboard import RUN_TABLES, _describe_changes
+
     script = _get_script(script_id)
     if not script or not script["db_path"] or not os.path.exists(script["db_path"]):
         return RedirectResponse("/", status_code=303)
+    spec = RUN_TABLES[db_type]
+    where = " WHERE status != 'success'" if problems else ""
 
     cdb = get_crawler_db(script["db_path"])
     try:
-        count_row = cdb.execute("SELECT COUNT(*) as cnt FROM crawl_stats").fetchone()
-        total = count_row["cnt"]
-        total_pages = max(1, math.ceil(total / PAGE_SIZE))
+        total = cdb.execute(f"SELECT COUNT(*) FROM {spec['table']}{where}").fetchone()[0]
         offset = (page - 1) * PAGE_SIZE
-
-        stats = cdb.execute(
-            "SELECT run_at, product_count AS item_count FROM crawl_stats ORDER BY run_at DESC LIMIT ? OFFSET ?",
+        rows = cdb.execute(
+            f"SELECT * FROM {spec['table']}{where} ORDER BY id DESC LIMIT ? OFFSET ?",
             (PAGE_SIZE, offset),
         ).fetchall()
+        problem_count = cdb.execute(
+            f"SELECT COUNT(*) FROM {spec['table']} WHERE status != 'success'"
+        ).fetchone()[0]
+        all_count = cdb.execute(f"SELECT COUNT(*) FROM {spec['table']}").fetchone()[0]
     finally:
         cdb.close()
 
+    runs = [dict(r, item_count=r[spec["count"]], changes=_describe_changes(r, spec)) for r in rows]
     return templates.TemplateResponse(request, "crawl_history.html", {
         "request": request,
         "script": script,
-        "stats": stats,
+        "runs": runs,
+        "unit": spec["unit"],
         "page": page,
-        "total_pages": total_pages,
+        "total_pages": max(1, math.ceil(total / PAGE_SIZE)),
         "total": total,
-        "db_type": "gearshop",
+        "problems": problems,
+        "problem_count": problem_count,
+        "all_count": all_count,
+        "db_type": db_type,
         "csrf_token": request.state.csrf_token,
     })
 
 
-# ---------------------- Support Article Export ----------------------
-
-_SUPPORT_EXPORT_SQL = """
-SELECT
-  a.id, a.slug, a.title, a.url, a.category,
-  a.body_hash, a.removed, a.first_seen_at, a.last_seen_at, a.updated_at
-FROM support_articles a
-ORDER BY a.title
-"""
-
-
-def _support_export_rows(db_path: str) -> list[dict]:
-    cdb = get_crawler_db(db_path)
-    try:
-        rows = cdb.execute(_SUPPORT_EXPORT_SQL).fetchall()
-        return [
-            {
-                "id": r["id"],
-                "slug": r["slug"],
-                "title": r["title"],
-                "url": r["url"],
-                "category": r["category"],
-                "body_hash": r["body_hash"],
-                "removed": bool(r["removed"]),
-                "first_seen_at": r["first_seen_at"],
-                "last_seen_at": r["last_seen_at"],
-                "updated_at": r["updated_at"],
-            }
-            for r in rows
-        ]
-    finally:
-        cdb.close()
+@router.get("/data/{script_id}/crawl-history", response_class=HTMLResponse)
+def crawl_history(request: Request, script_id: int, page: int = Query(1, ge=1),
+                  problems: bool = Query(False)):
+    return _runs_page(request, script_id, page, problems, "gearshop")
 
 
 @router.get("/data/{script_id}/export-articles.json")
@@ -353,58 +365,43 @@ def _is_support_db(db_path: str) -> bool:
 @router.get("/data/{script_id}/articles", response_class=HTMLResponse)
 def articles_list(request: Request, script_id: int,
                   page: int = Query(1, ge=1),
-                  q: str = Query("")):
+                  q: str = Query(""),
+                  show: str = Query("live")):
     script = _get_script(script_id)
     if not script or not script["db_path"] or not os.path.exists(script["db_path"]):
         return RedirectResponse("/", status_code=303)
+    show = _show(show)
 
     cdb = get_crawler_db(script["db_path"])
     try:
-        if q:
-            count_row = cdb.execute(
-                "SELECT COUNT(*) as cnt FROM support_articles WHERE title LIKE ? OR slug LIKE ?",
-                (f"%{q}%", f"%{q}%"),
-            ).fetchone()
-        else:
-            count_row = cdb.execute("SELECT COUNT(*) as cnt FROM support_articles").fetchone()
-
-        total = count_row["cnt"]
-        total_pages = max(1, math.ceil(total / PAGE_SIZE))
+        search = "(? = '' OR a.title LIKE ? OR a.slug LIKE ? OR a.category LIKE ?)"
+        args = (q, _like(q), _like(q), _like(q))
+        counts = {k: 0 for k in SHOW_CHOICES}
+        for removed, n in cdb.execute(
+            f"SELECT a.removed, COUNT(*) FROM support_articles a WHERE {search} GROUP BY a.removed", args
+        ):
+            counts["removed" if removed else "live"] += n
+        counts["all"] = counts["live"] + counts["removed"]
+        where = {"live": " AND a.removed = 0", "removed": " AND a.removed = 1", "all": ""}[show]
+        total = counts[show]
         offset = (page - 1) * PAGE_SIZE
-
-        if q:
-            articles = cdb.execute(
-                """SELECT a.*,
-                          (SELECT COUNT(*) FROM article_snapshots s WHERE s.article_id = a.id) as snapshot_count
-                   FROM support_articles a
-                   WHERE a.title LIKE ? OR a.slug LIKE ?
-                   ORDER BY a.updated_at DESC
-                   LIMIT ? OFFSET ?""",
-                (f"%{q}%", f"%{q}%", PAGE_SIZE, offset),
-            ).fetchall()
-        else:
-            articles = cdb.execute(
-                """SELECT a.*,
-                          (SELECT COUNT(*) FROM article_snapshots s WHERE s.article_id = a.id) as snapshot_count
-                   FROM support_articles a
-                   ORDER BY a.updated_at DESC
-                   LIMIT ? OFFSET ?""",
-                (PAGE_SIZE, offset),
-            ).fetchall()
+        articles = cdb.execute(
+            f"""SELECT a.id, a.slug, a.url, a.title, a.category, a.first_seen_at,
+                       a.last_seen_at, a.updated_at, a.removed,
+                       (SELECT COUNT(*) FROM article_snapshots s WHERE s.article_id = a.id) AS snapshot_count
+                FROM support_articles a
+                WHERE {search}{where}
+                ORDER BY a.updated_at DESC
+                LIMIT ? OFFSET ?""",
+            args + (PAGE_SIZE, offset),
+        ).fetchall()
+        last_run = _last_run(cdb, "support_crawl_runs")
     finally:
         cdb.close()
 
-    return templates.TemplateResponse(request, "data_articles.html", {
-        "request": request,
-        "script": script,
-        "articles": articles,
-        "page": page,
-        "total_pages": total_pages,
-        "total": total,
-        "q": q,
-        "csrf_token": request.state.csrf_token,
-    })
-
+    return templates.TemplateResponse(request, "data_articles.html", _list_context(
+        request, script, page, total, q, show, counts, articles=articles, last_run=last_run,
+    ))
 
 @router.get("/data/{script_id}/articles/{article_id}", response_class=HTMLResponse)
 def article_detail(request: Request, script_id: int, article_id: int):
@@ -563,58 +560,43 @@ def _is_offers_db(db_path: str) -> bool:
 @router.get("/data/{script_id}/offers", response_class=HTMLResponse)
 def offers_list(request: Request, script_id: int,
                 page: int = Query(1, ge=1),
-                q: str = Query("")):
+                q: str = Query(""),
+                show: str = Query("live")):
     script = _get_script(script_id)
     if not script or not script["db_path"] or not os.path.exists(script["db_path"]):
         return RedirectResponse("/", status_code=303)
+    show = _show(show)
 
     cdb = get_crawler_db(script["db_path"])
     try:
-        if q:
-            count_row = cdb.execute(
-                "SELECT COUNT(*) as cnt FROM offers WHERE title LIKE ? OR slug LIKE ?",
-                (f"%{q}%", f"%{q}%"),
-            ).fetchone()
-        else:
-            count_row = cdb.execute("SELECT COUNT(*) as cnt FROM offers").fetchone()
-
-        total = count_row["cnt"]
-        total_pages = max(1, math.ceil(total / PAGE_SIZE))
+        search = "(? = '' OR o.title LIKE ? OR o.slug LIKE ? OR o.body_text LIKE ?)"
+        args = (q, _like(q), _like(q), _like(q))
+        counts = {k: 0 for k in SHOW_CHOICES}
+        for removed, n in cdb.execute(
+            f"SELECT o.removed, COUNT(*) FROM offers o WHERE {search} GROUP BY o.removed", args
+        ):
+            counts["removed" if removed else "live"] += n
+        counts["all"] = counts["live"] + counts["removed"]
+        where = {"live": " AND o.removed = 0", "removed": " AND o.removed = 1", "all": ""}[show]
+        total = counts[show]
         offset = (page - 1) * PAGE_SIZE
-
-        if q:
-            offers = cdb.execute(
-                """SELECT o.*,
-                          (SELECT COUNT(*) FROM offer_snapshots s WHERE s.offer_id = o.id) as snapshot_count
-                   FROM offers o
-                   WHERE o.title LIKE ? OR o.slug LIKE ?
-                   ORDER BY o.updated_at DESC
-                   LIMIT ? OFFSET ?""",
-                (f"%{q}%", f"%{q}%", PAGE_SIZE, offset),
-            ).fetchall()
-        else:
-            offers = cdb.execute(
-                """SELECT o.*,
-                          (SELECT COUNT(*) FROM offer_snapshots s WHERE s.offer_id = o.id) as snapshot_count
-                   FROM offers o
-                   ORDER BY o.updated_at DESC
-                   LIMIT ? OFFSET ?""",
-                (PAGE_SIZE, offset),
-            ).fetchall()
+        offers = cdb.execute(
+            f"""SELECT o.id, o.slug, o.url, o.title, o.cta_url, o.expiration, o.first_seen_at,
+                       o.last_seen_at, o.updated_at, o.removed,
+                       (SELECT COUNT(*) FROM offer_snapshots s WHERE s.offer_id = o.id) AS snapshot_count
+                FROM offers o
+                WHERE {search}{where}
+                ORDER BY o.removed ASC, o.last_seen_at DESC
+                LIMIT ? OFFSET ?""",
+            args + (PAGE_SIZE, offset),
+        ).fetchall()
+        last_run = _last_run(cdb, "offers_crawl_runs")
     finally:
         cdb.close()
 
-    return templates.TemplateResponse(request, "data_offers.html", {
-        "request": request,
-        "script": script,
-        "offers": offers,
-        "page": page,
-        "total_pages": total_pages,
-        "total": total,
-        "q": q,
-        "csrf_token": request.state.csrf_token,
-    })
-
+    return templates.TemplateResponse(request, "data_offers.html", _list_context(
+        request, script, page, total, q, show, counts, offers=offers, last_run=last_run,
+    ))
 
 @router.get("/data/{script_id}/offers/{offer_id}", response_class=HTMLResponse)
 def offer_detail(request: Request, script_id: int, offer_id: int):
@@ -686,64 +668,12 @@ def offer_detail(request: Request, script_id: int, offer_id: int):
 
 
 @router.get("/data/{script_id}/offers-crawl-history", response_class=HTMLResponse)
-def offers_crawl_history(request: Request, script_id: int, page: int = Query(1, ge=1)):
-    script = _get_script(script_id)
-    if not script or not script["db_path"] or not os.path.exists(script["db_path"]):
-        return RedirectResponse("/", status_code=303)
-
-    cdb = get_crawler_db(script["db_path"])
-    try:
-        count_row = cdb.execute("SELECT COUNT(*) as cnt FROM offers_crawl_stats").fetchone()
-        total = count_row["cnt"]
-        total_pages = max(1, math.ceil(total / PAGE_SIZE))
-        offset = (page - 1) * PAGE_SIZE
-
-        stats = cdb.execute(
-            "SELECT run_at, offer_count AS item_count FROM offers_crawl_stats ORDER BY run_at DESC LIMIT ? OFFSET ?",
-            (PAGE_SIZE, offset),
-        ).fetchall()
-    finally:
-        cdb.close()
-
-    return templates.TemplateResponse(request, "crawl_history.html", {
-        "request": request,
-        "script": script,
-        "stats": stats,
-        "page": page,
-        "total_pages": total_pages,
-        "total": total,
-        "db_type": "offers",
-        "csrf_token": request.state.csrf_token,
-    })
+def offers_crawl_history(request: Request, script_id: int, page: int = Query(1, ge=1),
+                         problems: bool = Query(False)):
+    return _runs_page(request, script_id, page, problems, "offers")
 
 
 @router.get("/data/{script_id}/support-crawl-history", response_class=HTMLResponse)
-def support_crawl_history(request: Request, script_id: int, page: int = Query(1, ge=1)):
-    script = _get_script(script_id)
-    if not script or not script["db_path"] or not os.path.exists(script["db_path"]):
-        return RedirectResponse("/", status_code=303)
-
-    cdb = get_crawler_db(script["db_path"])
-    try:
-        count_row = cdb.execute("SELECT COUNT(*) as cnt FROM support_crawl_stats").fetchone()
-        total = count_row["cnt"]
-        total_pages = max(1, math.ceil(total / PAGE_SIZE))
-        offset = (page - 1) * PAGE_SIZE
-
-        stats = cdb.execute(
-            "SELECT run_at, article_count AS item_count FROM support_crawl_stats ORDER BY run_at DESC LIMIT ? OFFSET ?",
-            (PAGE_SIZE, offset),
-        ).fetchall()
-    finally:
-        cdb.close()
-
-    return templates.TemplateResponse(request, "crawl_history.html", {
-        "request": request,
-        "script": script,
-        "stats": stats,
-        "page": page,
-        "total_pages": total_pages,
-        "total": total,
-        "db_type": "support",
-        "csrf_token": request.state.csrf_token,
-    })
+def support_crawl_history(request: Request, script_id: int, page: int = Query(1, ge=1),
+                          problems: bool = Query(False)):
+    return _runs_page(request, script_id, page, problems, "support")

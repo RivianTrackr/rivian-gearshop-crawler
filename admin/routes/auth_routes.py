@@ -4,7 +4,6 @@ from collections import defaultdict
 
 from fastapi import APIRouter, Request, Form
 from fastapi.responses import HTMLResponse, RedirectResponse
-from fastapi.templating import Jinja2Templates
 import os
 
 from admin.auth import (
@@ -20,9 +19,7 @@ _DUMMY_HASH = hash_password("not-a-real-password")
 logger = logging.getLogger("admin.auth")
 
 router = APIRouter()
-templates = Jinja2Templates(
-    directory=os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "templates")
-)
+from admin.templating import templates  # noqa: E402
 
 # Rate limiting: track failed login attempts per IP.
 #
