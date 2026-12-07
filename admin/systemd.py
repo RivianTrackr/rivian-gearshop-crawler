@@ -109,21 +109,15 @@ def _get_service_status_uncached(service_unit: str, timer_unit: str | None = Non
                     # Tue 2026-03-10 02:25:00 UTC  48min left  Tue 2026-03-10 01:14:21 UTC  22min ago  rivian-...timer  rivian-...service
                     # Split on the unit name to get the timestamps portion
                     before_unit = line.split(timer_unit)[0].strip()
-                    # Split on "left" to separate NEXT from LAST
-                    if " left " in before_unit:
-                        next_part, rest = before_unit.split(" left ", 1)
-                        # next_part ends with the LEFT duration, NEXT timestamp is before that
-                        # e.g. "Tue 2026-03-10 02:25:00 UTC  48min"
-                        # Find the timezone marker to split
-                        next_trigger = _extract_timestamp(next_part)
-                    if " ago " in before_unit:
-                        ago_idx = before_unit.rfind(" ago ")
-                        last_part = before_unit[:ago_idx]
-                        # last_part has NEXT...left...LAST_timestamp PASSED
-                        # The LAST timestamp is between "left" and "ago"
-                        if " left " in last_part:
-                            last_part = last_part.split(" left ", 1)[1].strip()
-                        last_trigger = _extract_timestamp(last_part)
+                    # NEXT and LAST are the two timestamps in order. NEXT is
+                    # "-" (no timestamp, no "left") when nothing is scheduled.
+                    stamps = _TIMESTAMP_RE.findall(before_unit)
+                    if " left" in before_unit:
+                        next_trigger = stamps[0] if stamps else None
+                        if len(stamps) > 1:
+                            last_trigger = stamps[1]
+                    elif stamps:
+                        last_trigger = stamps[0]
                     break
         except Exception:
             pass

@@ -1,0 +1,10 @@
+{# Needs page, total_pages, and base_url ending in ? or & #}
+{% if total_pages > 1 %}
+<div class="pager">
+  <span>Page {{ page }} of {{ total_pages }}</span>
+  <span class="actions">
+    {% if page > 1 %}<a class="btn sm" href="{{ base_url }}page={{ page - 1 }}">Previous</a>{% endif %}
+    {% if page < total_pages %}<a class="btn sm" href="{{ base_url }}page={{ page + 1 }}">Next</a>{% endif %}
+  </span>
+</div>
+{% endif %}

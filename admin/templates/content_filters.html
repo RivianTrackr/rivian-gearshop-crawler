@@ -2,24 +2,11 @@
 {% block title %}Content Filters — {{ script.display_name }}{% endblock %}
 
 {% block content %}
-<nav aria-label="breadcrumb">
-  <ul>
-    <li><a href="/">Dashboard</a></li>
-    <li><a href="/scripts/{{ script.id }}">{{ script.display_name }}</a></li>
-    <li>Content Filters</li>
-  </ul>
-</nav>
 
-<h2>Content Filters</h2>
-<p>Manage patterns applied <strong>before</strong> change detection. Use <em>section strip</em> to ignore
+{% include "_crawler_head.html" %}
+<p class="dim">Manage patterns applied <strong>before</strong> change detection. Use <em>section strip</em> to ignore
   noisy trailing sections, and <em>title exclude</em> (offers crawler only) to drop non-offer cards whose
   heading the discovery walker would otherwise pick up.</p>
-
-{% if flash_message %}
-<article aria-label="alert" class="alert-{{ flash_type|default('info') }}">
-  {{ flash_message }}
-</article>
-{% endif %}
 
 {% if not table_exists %}
 <article aria-label="alert" class="alert-warning">
@@ -31,12 +18,12 @@
   <header><strong>Active Filters</strong></header>
   {% if filters %}
   <figure>
-    <table role="grid">
+    <table class="dt">
       <thead>
         <tr>
           <th scope="col">Pattern</th>
           <th scope="col">Type</th>
-          <th scope="col">Description</th>
+          <th scope="col">Why</th>
           <th scope="col">Status</th>
           <th scope="col">Actions</th>
         </tr>
@@ -44,28 +31,28 @@
       <tbody>
         {% for f in filters %}
         <tr>
-          <td><code>{{ f.pattern }}</code></td>
-          <td><small>{{ filter_types.get(f.filter_type, f.filter_type) }}</small></td>
-          <td><small>{{ f.description or '—' }}</small></td>
-          <td>
+          <td class="lbl"><code>{{ f.pattern }}</code></td>
+          <td data-label="Type"><span>{{ filter_types.get(f.filter_type, f.filter_type) }}</span></td>
+          <td data-label="Why"><span>{{ f.description or '' }}</span></td>
+          <td data-label="Status">
             {% if f.enabled %}
-              <mark class="success" style="padding: 2px 8px; border-radius: 4px; font-size: 12px;">Enabled</mark>
+              <span class="pill ok">On</span>
             {% else %}
-              <mark style="padding: 2px 8px; border-radius: 4px; font-size: 12px; background: #3a3e45; color: #a6a39c;">Disabled</mark>
+              <span class="pill off">Off</span>
             {% endif %}
           </td>
-          <td>
-            <div style="display: flex; gap: 0.5rem;">
+          <td data-label="Actions">
+            <div class="actions">
               <form method="post" action="/scripts/{{ script.id }}/content-filters/{{ f.id }}/toggle" style="margin: 0;">
                 <input type="hidden" name="_csrf" value="{{ csrf_token }}">
-                <button type="submit" class="outline secondary" style="padding: 4px 12px; margin: 0; font-size: 13px;">
+                <button type="submit" class="outline sm">
                   {{ 'Disable' if f.enabled else 'Enable' }}
                 </button>
               </form>
               <form method="post" action="/scripts/{{ script.id }}/content-filters/{{ f.id }}/delete" style="margin: 0;"
                     onsubmit="return confirm('Delete this filter?')">
                 <input type="hidden" name="_csrf" value="{{ csrf_token }}">
-                <button type="submit" class="outline" style="padding: 4px 12px; margin: 0; font-size: 13px; color: #ef4444; border-color: #ef4444;">
+                <button type="submit" class="contrast sm">
                   Delete
                 </button>
               </form>
@@ -117,8 +104,8 @@
 </article>
 
 {% if reset_supported %}
-<article style="border-color: #ef4444;">
-  <header><strong style="color: #ef4444;">Danger Zone — Reset Data</strong></header>
+<article>
+  <header><strong>Reset data</strong></header>
   <p>Deletes every offer, snapshot, crawl marker, stat row, run record, heartbeat,
      and removed-once entry for this crawler. Content filters and schema are preserved,
      so the next run applies the current filters and is treated as an initial scan.</p>
@@ -132,9 +119,8 @@
       <input type="text" id="confirm" name="confirm" required placeholder="RESET"
              autocomplete="off" style="margin: 0;">
     </div>
-    <button type="submit"
-            style="background: #ef4444; border-color: #ef4444; color: white; margin: 0;">
-      Reset Crawler Data
+    <button type="submit" class="btn-destructive">
+      Reset crawler data
     </button>
   </form>
 </article>

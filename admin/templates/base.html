@@ -1,45 +1,39 @@
 <!DOCTYPE html>
-<html lang="en" data-theme="dark">
+<html lang="en">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>{% block title %}Admin{% endblock %} — RivianCrawlr</title>
-  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@picocss/pico@2/css/pico.min.css">
-  <link rel="stylesheet" href="/static/style.css?v=10">
+  <title>{% block title %}Admin{% endblock %} · RivianCrawlr</title>
+  <link rel="stylesheet" href="/static/style.css?v=21">
 </head>
 <body>
-  <div class="brand-gradient"></div>
-  <nav class="container-fluid">
-    <ul>
-      <li><strong class="brand-name">Rivian<span class="brand-accent">Crawlr</span></strong></li>
-    </ul>
-    <ul>
-      <li><a href="/">Dashboard</a></li>
-      <li><a href="/deploy">Deploy</a></li>
-      <li><a href="/settings">Settings</a></li>
-      <li>
-        <form method="post" action="/logout" style="margin:0">
-          <input type="hidden" name="_csrf" value="{{ csrf_token }}">
-          <button type="submit" class="outline secondary" style="margin:0;padding:4px 12px">Logout</button>
-        </form>
-      </li>
-    </ul>
-  </nav>
+  {% set path = request.url.path %}
+  {% set crawlers = nav_crawlers() %}
+  <header class="top">
+    <div class="top-in">
+      <a class="brand" href="/">RivianCrawlr</a>
+      <nav class="nav" aria-label="Main">
+        <a href="/" {% if path == '/' %}aria-current="page"{% endif %}>Overview</a>
+        {% for c in crawlers %}
+        <a href="{{ c.data_url }}" {% if path.startswith('/scripts/' ~ c.id ~ '/') or path == '/scripts/' ~ c.id or path.startswith('/data/' ~ c.id ~ '/') %}aria-current="page"{% endif %}>{{ c.label }}</a>
+        {% endfor %}
+        <a href="/settings" {% if path.startswith('/settings') or path.startswith('/deploy') %}aria-current="page"{% endif %}>Settings</a>
+      </nav>
+      <form class="logout" method="post" action="/logout">
+        <input type="hidden" name="_csrf" value="{{ csrf_token }}">
+        <button type="submit">Log out</button>
+      </form>
+    </div>
+  </header>
 
-  <main class="container">
+  <main>
     {% if flash_message %}
-    <article class="flash-{{ flash_type|default('info') }}">
-      {{ flash_message }}
-    </article>
+    <div class="flash-{{ flash_type|default('info') }}" role="status">{{ flash_message }}</div>
     {% endif %}
 
     {% block content %}{% endblock %}
   </main>
 
-  <footer class="container">
-    <small>RivianCrawlr by RivianTrackr</small>
-  </footer>
-
-  <script src="/static/admin.js?v=7"></script>
+  <script src="/static/admin.js?v=21"></script>
 </body>
 </html>

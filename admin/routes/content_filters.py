@@ -4,7 +4,6 @@ from datetime import datetime, timezone
 
 from fastapi import APIRouter, Request, Form, Depends, HTTPException
 from fastapi.responses import HTMLResponse, RedirectResponse
-from fastapi.templating import Jinja2Templates
 
 from admin.db import get_crawler_db, get_crawler_db_rw
 from admin.auth import verify_csrf
@@ -13,9 +12,7 @@ from admin.routes.helpers import get_script as _get_script
 logger = logging.getLogger("admin.content_filters")
 
 router = APIRouter()
-templates = Jinja2Templates(
-    directory=os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "templates")
-)
+from admin.templating import templates  # noqa: E402
 
 FILTER_TYPES = {
     "section_strip": "Section strip — removes the matching line and everything below it",

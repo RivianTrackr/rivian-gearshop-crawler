@@ -4,16 +4,13 @@ import tempfile
 
 from fastapi import APIRouter, Request, Form, HTTPException
 from fastapi.responses import HTMLResponse, RedirectResponse
-from fastapi.templating import Jinja2Templates
 
 from admin.config import HIDDEN_CONFIG_KEYS, SENSITIVE_KEYS, KNOWN_ENV_KEYS, GLOBAL_ENV_KEYS, GEARSHOP_ENV_KEYS, SUPPORT_ENV_KEYS, OFFERS_ENV_KEYS
 from admin.auth import verify_csrf
 from admin.routes.helpers import get_script as _get_script
 
 router = APIRouter()
-templates = Jinja2Templates(
-    directory=os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "templates")
-)
+from admin.templating import templates  # noqa: E402
 
 
 def _parse_env_file(path: str) -> list[dict]:

@@ -3,7 +3,6 @@ from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, Request
 from fastapi.staticfiles import StaticFiles
-from fastapi.templating import Jinja2Templates
 from fastapi.responses import RedirectResponse
 from starlette.middleware.base import BaseHTTPMiddleware
 
@@ -27,7 +26,6 @@ app = FastAPI(title="RivianCrawlr Admin", docs_url=None, redoc_url=None, lifespa
 
 app.mount("/static", StaticFiles(directory=os.path.join(BASE_DIR, "static")), name="static")
 
-templates = Jinja2Templates(directory=os.path.join(BASE_DIR, "templates"))
 
 
 class AuthMiddleware(BaseHTTPMiddleware):

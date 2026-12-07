@@ -1,65 +1,59 @@
 {% extends "base.html" %}
-{% block title %}Products — {{ script.display_name }}{% endblock %}
+{% import "_list.html" as list %}
+{% block title %}Products · Gear Shop{% endblock %}
 
 {% block content %}
-<hgroup>
-  <h2>Products — {{ script.display_name }}</h2>
-  <p>{{ total }} products total</p>
-</hgroup>
+{% set page_sub = list.run_line(last_run) %}
+{% include "_crawler_head.html" %}
+{% set base = '/data/' ~ script.id ~ '/products' %}
 
-<form method="get" action="/data/{{ script.id }}/products" style="margin-bottom: 1rem;">
-  <div role="group">
-    <input type="text" name="q" value="{{ q }}" placeholder="Search by title or handle...">
-    <button type="submit">Search</button>
+<section class="card">
+  <div class="cap cap-row">
+    <div>
+      <h2>Products</h2>
+      <p>Live means it was on the Gear Shop at the last crawl. Prices and stock are from the last change.</p>
+    </div>
+    {{ list.exports('/data/' ~ script.id ~ '/export.csv', '/data/' ~ script.id ~ '/export.json') }}
   </div>
-</form>
-
-<div style="overflow-x: auto;">
-  <table>
-    <thead>
-      <tr>
-        <th>Title</th>
-        <th>Handle</th>
-        <th>Type</th>
-        <th>Vendor</th>
-        <th>Variants</th>
-        <th></th>
-      </tr>
-    </thead>
-    <tbody>
-      {% for p in products %}
-      <tr>
-        <td>{{ p.title or '—' }}</td>
-        <td><code>{{ p.handle }}</code></td>
-        <td>{{ p.product_type or '—' }}</td>
-        <td>{{ p.vendor or '—' }}</td>
-        <td>{{ p.variant_count }}</td>
-        <td><a href="/data/{{ script.id }}/products/{{ p.product_id }}">View</a></td>
-      </tr>
-      {% endfor %}
-    </tbody>
-  </table>
-</div>
-
-{% if total_pages > 1 %}
-<nav style="text-align: center;">
-  {% if page > 1 %}
-    <a href="/data/{{ script.id }}/products?page={{ page - 1 }}&q={{ q }}">&larr; Previous</a>
+  {{ list.tools(base, q, show, counts, 'Search title, handle or vendor') }}
+  {% if products %}
+  <div class="inner">
+    <table class="dt">
+      <thead>
+        <tr><th>Product</th><th class="r">Price</th><th class="r">In stock</th><th>Last change</th></tr>
+      </thead>
+      <tbody>
+        {% for p in products %}
+        <tr>
+          <td class="lbl">
+            <a href="{{ base }}/{{ p.product_id }}">{{ p.title or p.handle }}</a>
+            {% if not p.live %}<span class="pill off">Removed</span>{% endif %}
+            {% if p.vendor or p.product_type %}<span class="q">{{ [p.product_type, p.vendor]|select|join(' · ') }}</span>{% endif %}
+          </td>
+          <td data-label="Price" class="r num nowrap">
+            {% if p.min_price is none %}<span class="dim">None</span>
+            {% elif p.min_price == p.max_price %}{{ p.min_price|money }}
+            {% else %}{{ p.min_price|money }} to {{ p.max_price|money }}{% endif %}
+          </td>
+          <td data-label="In stock" class="r num nowrap">
+            {% if p.variant_count %}
+              {% if p.in_stock %}{{ p.in_stock }} of {{ p.variant_count }}{% else %}<span class="st bad">Sold out</span>{% endif %}
+            {% else %}<span class="dim">None</span>{% endif %}
+          </td>
+          <td data-label="Last change"><span class="mono nowrap">{{ p.last_change|when('date') }}</span></td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}
+  <p class="empty">{% if q %}Nothing matches “{{ q }}”.{% else %}No products here.{% endif %}</p>
   {% endif %}
-  <span style="margin: 0 1rem;">Page {{ page }} of {{ total_pages }}</span>
-  {% if page < total_pages %}
-    <a href="/data/{{ script.id }}/products?page={{ page + 1 }}&q={{ q }}">Next &rarr;</a>
+  {% if total_pages > 1 %}
+  <div class="note">
+    {% set base_url = base ~ '?show=' ~ show ~ ('&q=' ~ q|urlencode if q else '') ~ '&' %}
+    {% include "_pager.html" %}
+  </div>
   {% endif %}
-</nav>
-{% endif %}
-
-<p>
-  <a href="/data/{{ script.id }}/export.csv" role="button" class="outline secondary" style="padding:4px 12px;display:inline-block">Export CSV</a>
-  <a href="/data/{{ script.id }}/export.json" role="button" class="outline secondary" style="padding:4px 12px;display:inline-block">Export JSON</a>
-</p>
-
-<p>
-  <a href="/data/{{ script.id }}/crawl-history">View Crawl History</a> |
-  <a href="/scripts/{{ script.id }}">&larr; Back to script detail</a>
-</p>
+</section>
 {% endblock %}

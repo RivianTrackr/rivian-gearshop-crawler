@@ -1,224 +1,130 @@
 {% extends "base.html" %}
-{% block title %}{{ script.display_name }}{% endblock %}
+{% block title %}Status · {{ crawler_info(script).label }}{% endblock %}
 
 {% block content %}
-<hgroup>
-  <h2>{{ script.display_name }}</h2>
-  <p>{{ script.description or '' }}</p>
-</hgroup>
+{% set page_sub = script.description %}
+{% include "_crawler_head.html" %}
 
 {% if not units_installed %}
-<article class="alert-warning">
-  Systemd units are not installed for this crawler. Go to <a href="/deploy">Deploy</a> to install them.
-</article>
+<div class="alert-warning">The systemd units for this crawler are not installed. Install them from <a href="/deploy">Deploy</a>.</div>
 {% endif %}
 
-{% if flash_message %}
-<article class="alert-{{ flash_type or 'info' }}">
-  {{ flash_message }}
-</article>
-{% endif %}
-
-<div class="grid">
-  <article>
-    <header><strong>Service Status</strong></header>
-    <table>
-      <tr>
-        <td>State</td>
-        <td>
-          {% if status.active_state == 'active' %}
-            <mark>{{ status.active_state }} ({{ status.sub_state }})</mark>
-          {% elif status.active_state == 'failed' %}
-            <mark class="error">Failed</mark>
-          {% else %}
-            {{ status.active_state }} ({{ status.sub_state }})
-          {% endif %}
-        </td>
-      </tr>
-      <tr><td>Last Run</td><td><span class="utc-time" data-utc="{{ status.last_trigger or '' }}">{{ status.last_trigger or 'Never' }}</span></td></tr>
-      <tr><td>Next Run</td><td><span class="utc-time" data-utc="{{ status.next_trigger or '' }}">{{ status.next_trigger or 'N/A' }}</span></td></tr>
-      <tr>
-        <td>Timer</td>
-        <td>
-          {% if timer_active %}
-            <mark class="success">Active</mark>
-          {% else %}
-            Stopped
-          {% endif %}
-        </td>
-      </tr>
-      {% if status.result and status.result != 'success' %}
-      <tr><td>Result</td><td><mark class="error">{{ status.result }}</mark></td></tr>
-      {% endif %}
-    </table>
-  </article>
-
-  <article>
-    <header><strong>Actions</strong></header>
-    <div style="display: flex; flex-direction: column; gap: 0.5rem;">
-      <form method="post" action="/scripts/{{ script.id }}/start" style="margin:0">
-        <input type="hidden" name="_csrf" value="{{ csrf_token }}">
-        <button type="submit" class="outline" {% if not units_installed %}disabled{% endif %}>Run Now</button>
-      </form>
-      {% if timer_active %}
-      <form method="post" action="/scripts/{{ script.id }}/disable-timer" style="margin:0" data-confirm="This will stop scheduled runs. Continue?">
-        <input type="hidden" name="_csrf" value="{{ csrf_token }}">
-        <button type="submit" class="outline secondary">Disable Timer</button>
-      </form>
-      {% else %}
-      <form method="post" action="/scripts/{{ script.id }}/enable-timer" style="margin:0">
-        <input type="hidden" name="_csrf" value="{{ csrf_token }}">
-        <button type="submit" class="outline" {% if not units_installed %}disabled{% endif %}>Enable Timer</button>
-      </form>
-      {% endif %}
-      <form method="post" action="/scripts/{{ script.id }}/restart" style="margin:0">
-        <input type="hidden" name="_csrf" value="{{ csrf_token }}">
-        <button type="submit" class="outline contrast" {% if not units_installed %}disabled{% endif %}>Restart</button>
-      </form>
-    </div>
-    <footer>
-      <a href="/scripts/{{ script.id }}/config">Edit Configuration</a> |
-      <a href="/scripts/{{ script.id }}/notifications">Notifications</a> |
-      {% if db_type == 'support' %}
-      <a href="/scripts/{{ script.id }}/content-filters">Content Filters</a> |
-      <a href="/data/{{ script.id }}/articles">Browse Articles</a> |
-      <a href="/data/{{ script.id }}/support-crawl-history">Crawl History</a>
-      {% elif db_type == 'offers' %}
-      <a href="/scripts/{{ script.id }}/content-filters">Content Filters</a> |
-      <a href="/data/{{ script.id }}/offers">Browse Offers</a> |
-      <a href="/data/{{ script.id }}/offers-crawl-history">Crawl History</a>
-      {% else %}
-      <a href="/data/{{ script.id }}/products">Browse Data</a> |
-      <a href="/data/{{ script.id }}/crawl-history">Crawl History</a>
-      {% endif %}
-    </footer>
-  </article>
-</div>
-
-{% if db_files %}
-<article>
-  <header>
-    <strong>Database Health</strong>
-    <span style="font-family: monospace; font-size: 0.85em; opacity: 0.7; margin-left: 0.5rem;">{{ db_files.db_path }}</span>
-  </header>
-  <div class="grid">
-    <div>
-      <table>
-        <tr>
-          <td>Lock status</td>
-          <td>
-            {% if not lock_status or not lock_status.exists %}
-              <em>DB file does not exist yet</em>
-            {% elif lock_status.locked %}
-              <mark class="error">Locked</mark>
-              {% if lock_status.error %}
-              <br><small style="opacity:0.7">{{ lock_status.error }}</small>
-              {% endif %}
-            {% else %}
-              <mark class="success">Free</mark>
-            {% endif %}
-          </td>
-        </tr>
-        <tr>
-          <td>Main DB</td>
-          <td>
-            {% if db_files.main %}
-              {{ db_files.main.size_human }}
-              <br><small style="opacity:0.7">modified <span class="utc-time" data-utc="{{ db_files.main.mtime_iso }}">{{ db_files.main.mtime_iso }}</span></small>
-            {% else %}
-              <em>missing</em>
-            {% endif %}
-          </td>
-        </tr>
-        <tr>
-          <td>WAL file</td>
-          <td>
-            {% if db_files.wal %}
-              {{ db_files.wal.size_human }}
-              {% if db_files.wal.size_bytes > 50 * 1024 * 1024 %}
-                <mark class="warning">large</mark>
-              {% endif %}
-              <br><small style="opacity:0.7">modified <span class="utc-time" data-utc="{{ db_files.wal.mtime_iso }}">{{ db_files.wal.mtime_iso }}</span></small>
-            {% else %}
-              <em>none (already checkpointed)</em>
-            {% endif %}
-          </td>
-        </tr>
-        <tr>
-          <td>SHM file</td>
-          <td>{% if db_files.shm %}{{ db_files.shm.size_human }}{% else %}<em>none</em>{% endif %}</td>
-        </tr>
-      </table>
-    </div>
-    <div>
-      <strong>Open file holders</strong>
-      {% if not lock_holders %}
-        <p><em>No data — DB file does not exist.</em></p>
-      {% elif not lock_holders.available %}
-        <p><em>{{ lock_holders.error or 'lsof unavailable' }} — cannot list holders.</em></p>
-      {% elif not lock_holders.holders %}
-        <p><em>No processes currently have the DB open.</em></p>
-      {% else %}
-        <table>
-          <thead><tr><th>PID</th><th>Command</th><th>Files</th></tr></thead>
-          <tbody>
-            {% for h in lock_holders.holders %}
-            <tr>
-              <td><code>{{ h.pid }}</code></td>
-              <td>{{ h.command }}</td>
-              <td><small>{{ h.files | join(', ') }}</small></td>
-            </tr>
-            {% endfor %}
-          </tbody>
-        </table>
-      {% endif %}
-
-      <div style="display: flex; flex-direction: column; gap: 0.5rem; margin-top: 1rem;">
-        <form method="post" action="/scripts/{{ script.id }}/db-checkpoint" style="margin:0">
-          <input type="hidden" name="_csrf" value="{{ csrf_token }}">
-          <button type="submit" class="outline">Force WAL checkpoint</button>
-        </form>
-        <form method="post" action="/scripts/{{ script.id }}/db-force-unlock" style="margin:0"
-              data-confirm="Stop the {{ script.display_name }} service and timer, then truncate the WAL. Continue?">
-          <input type="hidden" name="_csrf" value="{{ csrf_token }}">
-          <button type="submit" class="outline contrast">Stop service + force unlock</button>
-        </form>
-        <small style="opacity:0.7">
-          <strong>Checkpoint</strong> is safe anytime — flushes WAL into the main DB.
-          <strong>Force unlock</strong> stops the systemd service first; you'll need to re-enable the timer afterwards.
-        </small>
-      </div>
-    </div>
+<section class="card">
+  <div class="cap">
+    <h2>Service</h2>
+    <p>The timer starts the crawler on its schedule. Run now starts one crawl right away.</p>
   </div>
-</article>
-{% endif %}
-
-{% if crawl_stats %}
-<article>
-  <header><strong>Recent Crawl Stats</strong> (last 50 runs)</header>
-  <div style="overflow-x: auto;">
-    <table>
-      <thead><tr><th>Run Time</th><th>{% if db_type == 'support' %}Articles Found{% elif db_type == 'offers' %}Offers Found{% else %}Products Found{% endif %}</th></tr></thead>
+  <div class="inner">
+    <table class="kv">
       <tbody>
-        {% for row in crawl_stats %}
-        <tr><td><span class="utc-time" data-utc="{{ row.run_at }}">{{ row.run_at }}</span></td><td>{{ row.item_count }}</td></tr>
-        {% endfor %}
+        <tr>
+          <th scope="row">State</th>
+          <td>
+            {% if status.active_state == 'active' %}<span class="st ok">Running now</span>
+            {% elif status.active_state == 'failed' %}<span class="st bad">Failed</span>{% if status.result and status.result != 'success' %} <span class="dim">({{ status.result }})</span>{% endif %}
+            {% elif status.active_state == 'inactive' %}Idle, waiting for the timer
+            {% else %}{{ status.active_state|capitalize }}{% if status.sub_state %} <span class="dim">({{ status.sub_state }})</span>{% endif %}{% endif %}
+          </td>
+        </tr>
+        <tr>
+          <th scope="row">Last start</th>
+          <td>{% if status.last_trigger %}<span class="mono">{{ status.last_trigger|when }}</span> <span class="dim">{{ status.last_trigger|ago }}</span>{% else %}<span class="dim">Never</span>{% endif %}</td>
+        </tr>
+        <tr>
+          <th scope="row">Next start</th>
+          <td>{% if not timer_active %}<span class="st warn">Timer off</span>{% elif status.next_trigger %}<span class="mono">{{ status.next_trigger|when }}</span> <span class="dim">{{ status.next_trigger|ago }}</span>{% else %}<span class="dim">Unknown</span>{% endif %}</td>
+        </tr>
       </tbody>
     </table>
   </div>
-</article>
-{% endif %}
+  <div class="note actions">
+    <form method="post" action="/scripts/{{ script.id }}/start">
+      <input type="hidden" name="_csrf" value="{{ csrf_token }}">
+      <button type="submit" {% if not units_installed %}disabled{% endif %}>Run now</button>
+    </form>
+    {% if timer_active %}
+    <form method="post" action="/scripts/{{ script.id }}/disable-timer" data-confirm="This stops scheduled runs. Continue?">
+      <input type="hidden" name="_csrf" value="{{ csrf_token }}">
+      <button type="submit" class="outline">Turn off timer</button>
+    </form>
+    {% else %}
+    <form method="post" action="/scripts/{{ script.id }}/enable-timer">
+      <input type="hidden" name="_csrf" value="{{ csrf_token }}">
+      <button type="submit" class="outline" {% if not units_installed %}disabled{% endif %}>Turn on timer</button>
+    </form>
+    {% endif %}
+    <form method="post" action="/scripts/{{ script.id }}/restart">
+      <input type="hidden" name="_csrf" value="{{ csrf_token }}">
+      <button type="submit" class="outline" {% if not units_installed %}disabled{% endif %}>Restart</button>
+    </form>
+  </div>
+</section>
 
-<article>
-  <header>
-    <strong>Logs</strong> (last {{ log_lines }} lines)
-    <div role="group" style="float:right">
-      <a href="/scripts/{{ script.id }}?lines=200" role="button" class="outline secondary" style="padding:4px 10px">200</a>
-      <a href="/scripts/{{ script.id }}?lines=500" role="button" class="outline secondary" style="padding:4px 10px">500</a>
-      <a href="/scripts/{{ script.id }}?lines=1000" role="button" class="outline secondary" style="padding:4px 10px">1000</a>
-      <a href="/scripts/{{ script.id }}/logs?lines={{ log_lines }}" role="button" class="outline secondary" style="padding:4px 10px">Full View</a>
+<section class="card">
+  <div class="cap cap-row">
+    <div>
+      <h2>Logs</h2>
+      <p>The last {{ log_lines }} lines from the crawler, in server time (UTC).</p>
     </div>
-  </header>
-  <pre id="log-output">{{ logs }}</pre>
-</article>
+    <span class="actions">
+      <nav class="seg" aria-label="Lines">
+        {% for n in [100, 500, 1000] %}<a href="/scripts/{{ script.id }}?lines={{ n }}" {% if log_lines == n %}aria-current="true"{% endif %}>{{ n }}</a>{% endfor %}
+      </nav>
+      <a class="btn sm" href="/scripts/{{ script.id }}/logs?lines={{ log_lines }}">Search logs</a>
+    </span>
+  </div>
+  <div class="inner"><pre id="log-output">{{ logs }}</pre></div>
+</section>
+
+{% if db_files %}
+<details>
+  <summary>Database
+    <span class="dim">
+      {% if db_files.main %}{{ db_files.main.size_human }}{% endif %}
+      {% if lock_status and lock_status.locked %}, <span class="st bad">locked</span>{% endif %}
+    </span>
+  </summary>
+  <table class="kv">
+    <tbody>
+      <tr><th scope="row">File</th><td><code>{{ db_files.db_path }}</code></td></tr>
+      <tr>
+        <th scope="row">Lock</th>
+        <td>
+          {% if not lock_status or not lock_status.exists %}<span class="dim">No database file yet</span>
+          {% elif lock_status.locked %}<span class="st bad">Locked</span>{% if lock_status.error %}<span class="q">{{ lock_status.error }}</span>{% endif %}
+          {% else %}<span class="st ok">Free</span>{% endif %}
+        </td>
+      </tr>
+      <tr>
+        <th scope="row">Main file</th>
+        <td>{% if db_files.main %}{{ db_files.main.size_human }} <span class="dim">changed {{ db_files.main.mtime_iso|ago }}</span>{% else %}<span class="dim">Missing</span>{% endif %}</td>
+      </tr>
+      <tr>
+        <th scope="row">WAL file</th>
+        <td>{% if db_files.wal %}{{ db_files.wal.size_human }}{% if db_files.wal.size_bytes > 50 * 1024 * 1024 %} <span class="pill warn">Large</span>{% endif %}{% else %}<span class="dim">None, already checkpointed</span>{% endif %}</td>
+      </tr>
+      <tr>
+        <th scope="row">Open by</th>
+        <td>
+          {% if not lock_holders %}<span class="dim">No data</span>
+          {% elif not lock_holders.available %}<span class="dim">{{ lock_holders.error or 'lsof unavailable' }}</span>
+          {% elif not lock_holders.holders %}<span class="dim">No process</span>
+          {% else %}{% for h in lock_holders.holders %}<span class="mono">{{ h.pid }}</span> {{ h.command }}{% if not loop.last %}<br>{% endif %}{% endfor %}{% endif %}
+        </td>
+      </tr>
+    </tbody>
+  </table>
+  <p class="dim"><strong>Checkpoint</strong> is safe any time. <strong>Force unlock</strong> stops the service and timer first, so turn the timer back on after.</p>
+  <div class="actions">
+    <form method="post" action="/scripts/{{ script.id }}/db-checkpoint">
+      <input type="hidden" name="_csrf" value="{{ csrf_token }}">
+      <button type="submit" class="outline sm">Checkpoint</button>
+    </form>
+    <form method="post" action="/scripts/{{ script.id }}/db-force-unlock" data-confirm="Stop the service and timer, then truncate the WAL. Continue?">
+      <input type="hidden" name="_csrf" value="{{ csrf_token }}">
+      <button type="submit" class="contrast sm">Force unlock</button>
+    </form>
+  </div>
+</details>
+{% endif %}
 {% endblock %}

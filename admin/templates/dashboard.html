@@ -1,205 +1,102 @@
 {% extends "base.html" %}
-{% block title %}Dashboard{% endblock %}
+{% block title %}Overview{% endblock %}
+
+{% macro run_status(run) -%}
+  {%- if not run -%}<span class="dim">No runs yet</span>
+  {%- elif run.status == 'success' -%}<span class="st ok">OK</span>
+  {%- elif run.status == 'skipped' -%}<span class="st warn">Blocked</span>
+  {%- else -%}<span class="st bad">Error</span>
+  {%- endif -%}
+{%- endmacro %}
 
 {% block content %}
-<h2>Dashboard <small style="font-size: 12px; font-weight: 400; color: #6e6e73;" id="live-indicator">● live</small></h2>
-
-<article>
-  <div class="grid" style="grid-template-columns: repeat(4, 1fr); text-align: center;">
-    <div>
-      <small style="color: #6e6e73; text-transform: uppercase; letter-spacing: 0.5px; font-size: 11px; font-weight: 600;">Memory</small>
-      <div style="font-size: 24px; font-weight: 600;"><span data-sys="mem_pct">{{ system.mem_pct }}</span>%</div>
-      <small style="color: #6e6e73;"><span data-sys="mem_used_mb">{{ system.mem_used_mb }}</span> / <span data-sys="mem_total_mb">{{ system.mem_total_mb }}</span> MB</small>
-    </div>
-    <div>
-      <small style="color: #6e6e73; text-transform: uppercase; letter-spacing: 0.5px; font-size: 11px; font-weight: 600;">CPU Load</small>
-      <div style="font-size: 24px; font-weight: 600;" data-sys="load_1m">{{ system.load_1m }}</div>
-      <small style="color: #6e6e73;"><span data-sys="load_5m">{{ system.load_5m }}</span> / <span data-sys="load_15m">{{ system.load_15m }}</span> (5m/15m)</small>
-    </div>
-    <div>
-      <small style="color: #6e6e73; text-transform: uppercase; letter-spacing: 0.5px; font-size: 11px; font-weight: 600;">Disk</small>
-      <div style="font-size: 24px; font-weight: 600;"><span data-sys="disk_pct">{{ system.disk_pct }}</span>%</div>
-      <small style="color: #6e6e73;"><span data-sys="disk_used_gb">{{ system.disk_used_gb }}</span> / <span data-sys="disk_total_gb">{{ system.disk_total_gb }}</span> GB</small>
-    </div>
-    <div>
-      <small style="color: #6e6e73; text-transform: uppercase; letter-spacing: 0.5px; font-size: 11px; font-weight: 600;">Uptime</small>
-      <div style="font-size: 24px; font-weight: 600;" data-sys="uptime">{{ system.uptime }}</div>
-    </div>
-  </div>
-</article>
-
-<div class="grid" style="grid-template-columns: 1fr;" id="scripts-grid">
-{% for script in scripts %}
-  <article data-script-id="{{ script.id }}">
-    <header>
-      <hgroup>
-        <h3>{{ script.display_name }}</h3>
-        <p>{{ script.description or '' }}</p>
-      </hgroup>
-    </header>
-
-    <table>
-      <tr>
-        <td><strong>Status</strong></td>
-        <td data-field="status">
-          {% if script.status.active_state == 'active' %}
-            <mark>Running</mark>
-          {% elif script.status.active_state == 'inactive' %}
-            <span>Inactive</span>
-          {% elif script.status.active_state == 'failed' %}
-            <mark class="error">Failed</mark>
-          {% else %}
-            <span>{{ script.status.active_state }}</span>
-          {% endif %}
-        </td>
-      </tr>
-      <tr>
-        <td><strong>Last Run</strong></td>
-        <td><span class="utc-time" data-field="last_trigger" data-utc="{{ script.status.last_trigger or '' }}">{{ script.status.last_trigger or 'Never' }}</span></td>
-      </tr>
-      <tr>
-        <td><strong>Next Run</strong></td>
-        <td><span class="utc-time" data-field="next_trigger" data-utc="{{ script.status.next_trigger or '' }}">{{ script.status.next_trigger or 'N/A' }}</span></td>
-      </tr>
-      <tr>
-        <td><strong>Timer</strong></td>
-        <td data-field="timer">
-          {% if script.timer_active %}
-            <mark class="success">Active</mark>
-          {% else %}
-            Stopped
-          {% endif %}
-        </td>
-      </tr>
-      <tr data-field-row="last_count" {% if script.last_count is none %}style="display: none;"{% endif %}>
-        <td><strong>Last Result</strong></td>
-        <td><span data-field="last_count">{{ script.last_count if script.last_count is not none else '' }}</span> <span data-field="count_label">{% if script.script_type == 'support' %}articles{% elif script.script_type == 'offers' %}offers{% else %}products{% endif %}</span></td>
-      </tr>
-    </table>
-
-    <footer>
-      <div role="group">
-        <a href="/scripts/{{ script.id }}" role="button" class="outline">Details</a>
-        <a href="/scripts/{{ script.id }}/config" role="button" class="outline secondary">Config</a>
-        {% if script.script_type == 'support' %}
-        <a href="/data/{{ script.id }}/articles" role="button" class="outline secondary">Data</a>
-        {% elif script.script_type == 'offers' %}
-        <a href="/data/{{ script.id }}/offers" role="button" class="outline secondary">Data</a>
-        {% else %}
-        <a href="/data/{{ script.id }}/products" role="button" class="outline secondary">Data</a>
-        {% endif %}
-      </div>
-    </footer>
-  </article>
-{% endfor %}
+<div class="page-head">
+  <h1>Overview</h1>
+  <p>What each crawler saw on its last run. All times Eastern.</p>
 </div>
 
+<div class="sys">
+  <span>Server up <b>{{ system.uptime }}</b></span>
+  <span>Memory <b>{{ system.mem_pct }}%</b></span>
+  <span>Disk <b>{{ system.disk_pct }}%</b></span>
+  <span>Load <b>{{ system.load_1m }}</b></span>
+</div>
+
+<section class="card">
+  <div class="cap">
+    <h2>Crawlers</h2>
+    <p>A blocked run keeps the last good data. Three blocked runs in a row send an email.</p>
+  </div>
+  <div class="inner">
+    <table class="dt">
+      <thead>
+        <tr><th>Crawler</th><th>Last run</th><th>Found</th><th>Next run</th><th>Recent runs</th></tr>
+      </thead>
+      <tbody>
+        {% for s in scripts %}
+        {% set run = s.last_run %}
+        <tr>
+          <td class="lbl"><a href="{{ s.data_url }}">{{ s.label }}</a></td>
+          <td data-label="Last run">
+            <span>
+              {{ run_status(run) }}{% if run %}, {{ run.started_at|ago }}{% endif %}
+              {% if run and run.status != 'success' %}
+                <span class="q">{% if s.last_ok %}Last OK {{ s.last_ok.started_at|ago }}{% else %}No good run yet{% endif %}</span>
+              {% endif %}
+              {% if s.status.active_state == 'active' %}<span class="q">Running now</span>
+              {% elif s.status.active_state == 'failed' %}<span class="q"><a href="/scripts/{{ s.id }}">Service failed</a></span>{% endif %}
+            </span>
+          </td>
+          <td data-label="Found">
+            <span>{% if s.last_count is not none %}<span class="num">{{ s.last_count }}</span> {{ s.unit }}{% else %}<span class="dim">None</span>{% endif %}</span>
+          </td>
+          <td data-label="Next run">
+            <span>
+              {% if not s.timer_active %}<span class="st warn">Timer off</span>
+              {% elif s.status.next_trigger %}<span class="mono">{{ s.status.next_trigger|when('time') }}</span><span class="q">{{ s.status.next_trigger|ago }}</span>
+              {% else %}<span class="dim">Unknown</span>{% endif %}
+            </span>
+          </td>
+          <td data-label="Recent runs">
+            <span class="strip" title="Oldest on the left. Green OK, yellow blocked, red error.">
+              {% for st in s.strip %}<i class="{% if st == 'skipped' %}warn{% elif st != 'success' %}bad{% endif %}"></i>{% endfor %}
+            </span>
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  <div class="note"><strong>Blocked</strong> means rivian.com refused the request. Green is OK, yellow blocked, red an error, oldest on the left.</div>
+</section>
+
+<section class="card">
+  <div class="cap">
+    <h2>Recent changes</h2>
+    <p>Runs in the last {{ recent_days }} days that found something new, removed or changed.</p>
+  </div>
+  {% if recent %}
+  <div class="inner">
+    <table class="dt">
+      <thead><tr><th>Crawler</th><th>When</th><th>What changed</th></tr></thead>
+      <tbody>
+        {% for r in recent %}
+        <tr>
+          <td class="lbl">{{ r.label }}</td>
+          <td data-label="When"><span class="mono nowrap">{{ r.started_at|when }}</span></td>
+          <td data-label="Changes"><span>{{ r.text }}</span></td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}
+  <p class="empty">Nothing new in the last {{ recent_days }} days.</p>
+  {% endif %}
+</section>
+
 <script>
-(function() {
-  const POLL_MS = 5000;
-  const indicator = document.getElementById('live-indicator');
-
-  function setLive(ok) {
-    if (!indicator) return;
-    indicator.style.color = ok ? '#34c759' : '#ef4444';
-    indicator.textContent = ok ? '● live' : '● offline';
-  }
-
-  function statusCell(active_state) {
-    if (active_state === 'active')   return '<mark>Running</mark>';
-    if (active_state === 'inactive') return '<span>Inactive</span>';
-    if (active_state === 'failed')   return '<mark class="error">Failed</mark>';
-    return '<span>' + (active_state || '?') + '</span>';
-  }
-
-  function timerCell(active) {
-    return active ? '<mark class="success">Active</mark>' : 'Stopped';
-  }
-
-  function countLabel(type) {
-    if (type === 'support') return 'articles';
-    if (type === 'offers')  return 'offers';
-    return 'products';
-  }
-
-  async function tick() {
-    try {
-      const r = await fetch('/api/dashboard-stats', { headers: { 'Accept': 'application/json' } });
-      if (!r.ok) throw new Error('HTTP ' + r.status);
-      const data = await r.json();
-
-      // System stats
-      const sys = data.system || {};
-      document.querySelectorAll('[data-sys]').forEach(el => {
-        const k = el.getAttribute('data-sys');
-        if (k in sys) el.textContent = sys[k];
-      });
-
-      // Per-script cards
-      (data.scripts || []).forEach(s => {
-        const card = document.querySelector('article[data-script-id="' + s.id + '"]');
-        if (!card) return;
-        const st = s.status || {};
-
-        const statusTd = card.querySelector('[data-field="status"]');
-        if (statusTd) statusTd.innerHTML = statusCell(st.active_state);
-
-        const lastRun = card.querySelector('[data-field="last_trigger"]');
-        if (lastRun) {
-          const v = st.last_trigger || '';
-          lastRun.setAttribute('data-utc', v);
-          lastRun.textContent = v || 'Never';
-        }
-
-        const nextRun = card.querySelector('[data-field="next_trigger"]');
-        if (nextRun) {
-          const v = st.next_trigger || '';
-          nextRun.setAttribute('data-utc', v);
-          nextRun.textContent = v || 'N/A';
-        }
-
-        const timerTd = card.querySelector('[data-field="timer"]');
-        if (timerTd) timerTd.innerHTML = timerCell(s.timer_active);
-
-        const row = card.querySelector('[data-field-row="last_count"]');
-        if (row) {
-          if (s.last_count === null || s.last_count === undefined) {
-            row.style.display = 'none';
-          } else {
-            row.style.display = '';
-            const val = row.querySelector('[data-field="last_count"]');
-            const lbl = row.querySelector('[data-field="count_label"]');
-            if (val) val.textContent = s.last_count;
-            if (lbl) lbl.textContent = countLabel(s.script_type);
-          }
-        }
-      });
-
-      // Re-run any UTC→local formatter the base template may have installed.
-      if (typeof window.formatUtcTimes === 'function') {
-        window.formatUtcTimes();
-      }
-
-      setLive(true);
-    } catch (e) {
-      setLive(false);
-    }
-  }
-
-  // Poll only while the tab is visible — no point burning CPU in background tabs.
-  let timer = null;
-  function start() {
-    if (timer) return;
-    timer = setInterval(tick, POLL_MS);
-  }
-  function stop() {
-    if (timer) { clearInterval(timer); timer = null; }
-  }
-  document.addEventListener('visibilitychange', () => {
-    if (document.hidden) stop();
-    else { tick(); start(); }
-  });
-  start();
-})();
+// Refresh once a minute while the tab is visible.
+setInterval(function () { if (!document.hidden) location.reload(); }, 60000);
 </script>
 {% endblock %}

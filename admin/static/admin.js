@@ -1,5 +1,13 @@
 // Auto-scroll log output to bottom
 document.addEventListener("DOMContentLoaded", function () {
+  // Keep the current tab visible when a nav row scrolls sideways on phones.
+  document.querySelectorAll(".nav [aria-current], .subnav [aria-current]").forEach(function (a) {
+    var nav = a.parentElement;
+    if (nav.scrollWidth > nav.clientWidth) {
+      nav.scrollLeft = a.offsetLeft - nav.offsetLeft - (nav.clientWidth - a.offsetWidth) / 2;
+    }
+  });
+
   var logEl = document.getElementById("log-output");
   if (logEl) {
     logEl.scrollTop = logEl.scrollHeight;
@@ -18,12 +26,10 @@ document.addEventListener("DOMContentLoaded", function () {
   var TZ = "America/New_York";
   var opts = {
     timeZone: TZ,
-    year: "numeric",
     month: "short",
     day: "numeric",
-    hour: "2-digit",
+    hour: "numeric",
     minute: "2-digit",
-    second: "2-digit",
     hour12: true,
   };
 

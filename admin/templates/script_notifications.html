@@ -2,22 +2,8 @@
 {% block title %}Notifications — {{ script.display_name }}{% endblock %}
 
 {% block content %}
-<nav aria-label="breadcrumb">
-  <ul>
-    <li><a href="/">Dashboard</a></li>
-    <li><a href="/scripts/{{ script.id }}">{{ script.display_name }}</a></li>
-    <li>Notifications</li>
-  </ul>
-</nav>
-
-<h2>Notification Settings</h2>
-<p>Configure how <strong>{{ script.display_name }}</strong> sends alerts when changes are detected.</p>
-
-{% if flash_message %}
-<article aria-label="alert" class="alert-{{ flash_type|default('info') }}">
-  {{ flash_message }}
-</article>
-{% endif %}
+{% set page_sub = 'Where this crawler sends alerts when something changes.' %}
+{% include "_crawler_head.html" %}
 
 <article>
   <header><strong>Email Notifications (Brevo)</strong></header>
