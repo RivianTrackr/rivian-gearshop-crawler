@@ -1,14 +1,18 @@
 [Unit]
-Description=Run Rivian Offers Crawler hourly at :45
+Description=Run Rivian Offers Crawler hourly at :20
 
 [Timer]
 # Fixed wall-clock slots rather than OnUnitActiveSec, which measures from the
 # END of the previous run and so drifts by however long that run took. With
 # three crawlers drifting independently they eventually converge and launch
-# three headless Chromium instances at once. Fixed slots 20 minutes apart keep
-# them separated indefinitely:
-#   :05 gear shop   :25 support   :45 offers
-OnCalendar=*-*-* *:45:00
+# three headless Chromium instances at once. Fixed slots keep them apart:
+#   :05 gear shop (hourly, ~10 min)
+#   :20 offers    (hourly, ~10 s)
+#   :25 support   (every 6 hours at 00/06/12/18 UTC, up to 35 min)
+# Support fetches ~1,000 rivian.com pages per run and trips rivian.com's
+# per-IP rate limit in ~5 minute bursts while it runs. Offers also hits
+# rivian.com, so it must not run inside the support window (:25 to :00).
+OnCalendar=*-*-* *:20:00
 RandomizedDelaySec=60
 # Run once after a reboot if a slot was missed while the machine was down.
 Persistent=true
