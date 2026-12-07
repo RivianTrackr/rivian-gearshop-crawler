@@ -1,0 +1,15 @@
+{# Crawler page header + sub-nav. Needs `script`; optional `page_title`, `page_sub`. #}
+{% set ci = crawler_info(script) %}
+{% set path = request.url.path %}
+<div class="page-head">
+  <h1>{{ page_title or ci.label }}</h1>
+  {% if page_sub %}<p>{{ page_sub }}</p>{% endif %}
+</div>
+<nav class="subnav" aria-label="{{ ci.label }}">
+  <a href="{{ ci.data_url }}" {% if path.startswith(ci.data_url) %}aria-current="page"{% endif %}>{{ ci.data_label }}</a>
+  <a href="{{ ci.runs_url }}" {% if path == ci.runs_url %}aria-current="page"{% endif %}>Runs</a>
+  <a href="/scripts/{{ ci.id }}" {% if path == '/scripts/' ~ ci.id or path.endswith('/logs') %}aria-current="page"{% endif %}>Status and logs</a>
+  <a href="/scripts/{{ ci.id }}/notifications" {% if path.endswith('/notifications') %}aria-current="page"{% endif %}>Alerts</a>
+  {% if ci.has_filters %}<a href="/scripts/{{ ci.id }}/content-filters" {% if path.endswith('/content-filters') %}aria-current="page"{% endif %}>Filters</a>{% endif %}
+  <a href="/scripts/{{ ci.id }}/config" {% if path.endswith('/config') %}aria-current="page"{% endif %}>Config</a>
+</nav>

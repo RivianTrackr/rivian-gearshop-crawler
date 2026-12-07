@@ -1,51 +1,56 @@
 {% extends "base.html" %}
-{% block title %}Crawl History — {{ script.display_name }}{% endblock %}
+{% block title %}Runs · {{ crawler_info(script).label }}{% endblock %}
 
 {% block content %}
-<hgroup>
-  <h2>Crawl History — {{ script.display_name }}</h2>
-  <p>{{ total }} total runs</p>
-</hgroup>
+{% set page_sub = 'Every crawl, newest first. All times Eastern.' %}
+{% include "_crawler_head.html" %}
+{% set base = request.url.path %}
 
-<div style="overflow-x: auto;">
-  <table>
-    <thead>
-      <tr><th>Run Time</th><th>{% if db_type == 'support' %}Articles Found{% elif db_type == 'offers' %}Offers Found{% else %}Products Found{% endif %}</th></tr>
-    </thead>
-    <tbody>
-      {% for row in stats %}
-      <tr>
-        <td><span class="utc-time" data-utc="{{ row.run_at }}">{{ row.run_at }}</span></td>
-        <td>{{ row.item_count }}</td>
-      </tr>
-      {% endfor %}
-    </tbody>
-  </table>
-</div>
-
-{% if total_pages > 1 %}
-<nav style="text-align: center;">
-  {% if db_type == 'support' %}{% set hist_path = '/data/' ~ script.id ~ '/support-crawl-history' %}
-  {% elif db_type == 'offers' %}{% set hist_path = '/data/' ~ script.id ~ '/offers-crawl-history' %}
-  {% else %}{% set hist_path = '/data/' ~ script.id ~ '/crawl-history' %}{% endif %}
-  {% if page > 1 %}
-    <a href="{{ hist_path }}?page={{ page - 1 }}">&larr; Previous</a>
-  {% endif %}
-  <span style="margin: 0 1rem;">Page {{ page }} of {{ total_pages }}</span>
-  {% if page < total_pages %}
-    <a href="{{ hist_path }}?page={{ page + 1 }}">Next &rarr;</a>
-  {% endif %}
-</nav>
-{% endif %}
-
-<p>
-  {% if db_type == 'support' %}
-  <a href="/data/{{ script.id }}/articles">Browse Articles</a> |
-  {% elif db_type == 'offers' %}
-  <a href="/data/{{ script.id }}/offers">Browse Offers</a> |
+<section class="card">
+  <div class="cap">
+    <h2>Runs</h2>
+    <p>Found is how many {{ unit }} the run saw. Blocked runs change nothing.</p>
+  </div>
+  <div class="tools">
+    <nav class="seg" aria-label="Show">
+      <a href="{{ base }}" {% if not problems %}aria-current="true"{% endif %}>All <span class="num dim">{{ all_count }}</span></a>
+      <a href="{{ base }}?problems=true" {% if problems %}aria-current="true"{% endif %}>Blocked or failed <span class="num dim">{{ problem_count }}</span></a>
+    </nav>
+  </div>
+  {% if runs %}
+  <div class="inner">
+    <table class="dt">
+      <thead>
+        <tr><th>Started</th><th>Result</th><th class="r">Found</th><th>Changes</th><th class="r">Took</th></tr>
+      </thead>
+      <tbody>
+        {% for r in runs %}
+        <tr>
+          <td class="lbl"><span class="mono nowrap">{{ r.started_at|when }}</span></td>
+          <td data-label="Result">
+            <span>
+              {% if r.status == 'success' %}<span class="st ok">OK</span>
+              {% elif r.status == 'skipped' %}<span class="st warn">Blocked</span>
+              {% else %}<span class="st bad">Error</span>{% endif %}
+              {% if r.error_message and r.status != 'success' %}<span class="q">{{ r.error_message|truncate(140) }}</span>{% endif %}
+            </span>
+          </td>
+          <td data-label="Found" class="r num">{% if r.status == 'success' and r.item_count is not none %}{{ r.item_count }}{% else %}<span class="dim">None</span>{% endif %}</td>
+          <td data-label="Changes"><span>{% if r.changes %}{{ r.changes }}{% else %}<span class="dim">None</span>{% endif %}</span></td>
+          <td data-label="Took" class="r num nowrap">{{ r.duration_seconds|duration }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
   {% else %}
-  <a href="/data/{{ script.id }}/products">Browse Products</a> |
+  <p class="empty">{% if problems %}No blocked or failed runs.{% else %}No runs yet.{% endif %}</p>
   {% endif %}
-  <a href="/scripts/{{ script.id }}">&larr; Back to script detail</a>
-</p>
+  {% if total_pages > 1 %}
+  <div class="note">
+    {% set base_url = base ~ ('?problems=true&' if problems else '?') %}
+    {% include "_pager.html" %}
+  </div>
+  {% endif %}
+</section>
 {% endblock %}
