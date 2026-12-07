@@ -17,6 +17,8 @@ from support_crawler import (
     _retry_on_db_locked,
     extract_article_content,
     is_blocked_title,
+    parse_sitemap_article_urls,
+    counts_toward_block,
 )
 
 
@@ -439,3 +441,26 @@ class TestExtractArticleContentBlocked:
         result = extract_article_content(_FakePage(200, "Where are your headquarters?"), "https://rivian.com/support/article/x")
         assert result["title"] == "Where are your headquarters?"
         assert "blocked" not in result
+
+
+class TestSitemapParsing:
+    def test_utf8_slug_is_not_mangled(self):
+        xml = (
+            "<urlset><url><loc>https://rivian.com/support/article/"
+            "faq-what\u2019s-the-warranty</loc></url>"
+            "<url><loc>https://rivian.com/support/article/plain/</loc></url>"
+            "<url><loc>https://rivian.com/en-CA/support/article/plain</loc></url></urlset>"
+        ).encode("utf-8")
+        assert parse_sitemap_article_urls(xml) == {
+            "https://rivian.com/support/article/faq-what\u2019s-the-warranty",
+            "https://rivian.com/support/article/plain",
+        }
+
+
+class TestCountsTowardBlock:
+    def test_404_does_not_count(self):
+        assert not counts_toward_block({"blocked": True, "status": 404, "title": ""})
+
+    def test_403_and_error_heading_count(self):
+        assert counts_toward_block({"blocked": True, "status": 403, "title": ""})
+        assert counts_toward_block({"blocked": True, "status": 200, "title": "403 ERROR"})

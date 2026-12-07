@@ -387,12 +387,34 @@ def fetch_sitemap_article_urls() -> set[str]:
         logger.warning("Failed to fetch sitemap %s: %s", SUPPORT_SITEMAP_URL, e)
         return set()
 
-    urls = set()
-    for m in _SITEMAP_ARTICLE_RE.finditer(resp.text):
-        url = m.group(1).split("?")[0].split("#")[0].rstrip("/")
-        urls.add(url)
+    urls = parse_sitemap_article_urls(resp.content)
     log(f"Sitemap: found {len(urls)} support article URLs")
     return urls
+
+
+def parse_sitemap_article_urls(xml: bytes) -> set[str]:
+    """Extract support article URLs from raw sitemap bytes.
+
+    Decodes as UTF-8 ourselves: rivian.com serves the sitemap as `text/xml`
+    with no charset, so `requests` falls back to ISO-8859-1 and a slug with a
+    curly apostrophe ("what’s") is mis-decoded into a mangled URL that 404s.
+    """
+    text = xml.decode("utf-8", errors="replace")
+    urls = set()
+    for m in _SITEMAP_ARTICLE_RE.finditer(text):
+        url = m.group(1).split("?")[0].split("#")[0].rstrip("/")
+        urls.add(url)
+    return urls
+
+
+def counts_toward_block(content: dict) -> bool:
+    """Whether a failed article fetch should count toward the block streak.
+
+    A 404 is one missing page, not rivian.com refusing us: keep the last good
+    copy (removal detection confirms real removals separately), but don't let
+    it back off the run or tip a streak of 403s into an abort.
+    """
+    return content.get("status") != 404
 
 
 def discover_article_urls(page) -> list[dict]:
@@ -1071,6 +1093,8 @@ def main():
             time.sleep(ARTICLE_DELAY)
 
             content = extract_article_content(page, info["url"])
+            if content and content.get("blocked") and not counts_toward_block(content):
+                continue
             if content and content.get("blocked"):
                 blocked_total += 1
                 blocked_streak += 1
