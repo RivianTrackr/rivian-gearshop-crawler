@@ -172,43 +172,28 @@ systemctl list-timers --all
 Two items below need a change on the server itself and are **not** applied by
 `setup.sh`. Both are listed in rough order of how much they matter.
 
-### 1. Move Cloudflare off Flexible SSL
+### 1. Origin TLS (done 2026-12-07)
 
-`nginx-riviancrawlr.conf` listens on plain HTTP because Cloudflare is set to
-**Flexible** SSL: browser→Cloudflare is encrypted, but Cloudflare→origin is
-not. Every admin session cookie and every password POST crosses the public
-internet in cleartext on that second hop, so anyone on the path between
-Cloudflare and the VPS can read them.
+Cloudflare is on **Full (strict)** and reaches the origin on 443 with a
+Cloudflare Origin CA certificate. The key was generated on the server and
+only the CSR went to Cloudflare:
 
-To fix:
+```bash
+D=/etc/ssl/riviancrawlr
+openssl ecparam -name prime256v1 -genkey -noout -out $D/origin.key
+openssl req -new -key $D/origin.key -subj "/CN=riviancrawlr.com" \
+  -addext "subjectAltName=DNS:riviancrawlr.com,DNS:*.riviancrawlr.com" -out $D/origin.csr
+# Cloudflare → SSL/TLS → Origin Server → Create Certificate →
+# "Use my private key and CSR" → paste origin.csr → save the result as $D/origin.pem
+```
 
-1. Cloudflare dashboard → SSL/TLS → **Origin Server** → *Create Certificate*.
-   Save the cert and key to `/etc/ssl/riviancrawlr/`.
-2. Add a TLS server block to the nginx config:
-
-   ```nginx
-   server {
-       listen 443 ssl;
-       listen [::]:443 ssl;
-       server_name riviancrawlr.com www.riviancrawlr.com;
-
-       ssl_certificate     /etc/ssl/riviancrawlr/origin.pem;
-       ssl_certificate_key /etc/ssl/riviancrawlr/origin.key;
-       ssl_protocols       TLSv1.2 TLSv1.3;
-
-       # ... the same add_header / location blocks as the port-80 server ...
-   }
-   ```
-3. Redirect port 80 to 443, then switch Cloudflare SSL mode to
-   **Full (strict)**.
-4. Once HTTPS is confirmed end to end, add HSTS:
-   `add_header Strict-Transport-Security "max-age=31536000; includeSubDomains" always;`
-
-The nginx config already refuses any connection that doesn't come from a
-Cloudflare edge (`geo $realip_remote_addr $from_cloudflare` → `return 444`),
-so the origin IP can't be hit directly to bypass Cloudflare's WAF and rate
-limiting. Keep that list in sync with Cloudflare's published ranges, and
-carry the same check into the 443 server block above.
+Port 80 only redirects to HTTPS, and both server blocks close any connection
+that doesn't come from a Cloudflare edge (`geo $realip_remote_addr
+$from_cloudflare` → `return 444`), so the origin IP can't be used to bypass
+Cloudflare's WAF and rate limiting. Keep that list in sync with Cloudflare's
+published ranges. HSTS is a possible next step once HTTPS has run cleanly for
+a while: `add_header Strict-Transport-Security "max-age=31536000" always;`
+(repeat it in `/static/`).
 
 ### 2. Run the crawlers as a non-root user
 
